@@ -17,7 +17,8 @@ const DIAGRAM = ['class', 'data-markit-diagram', 'data-markit-diagram-source'];
 /**
  * `hooks.code(live, next)` keeps a code section in place (true) or lets it be
  * replaced. `hooks.added(node)` hydrates inserted nodes; `hooks.removed(node)`
- * releases what removed nodes own.
+ * releases what removed nodes own. `hooks.kept` names attributes the host sets
+ * on drawn elements: an element updated in place keeps them.
  */
 export function morphChildren(parent, next, hooks) {
   let live = parent.firstChild, wanted = next.firstChild;
@@ -55,13 +56,13 @@ function morphNode(live, wanted, hooks) {
     // A diagram the host was asked to draw keeps its drawing and hidden fallback.
     return DIAGRAM.every(name => live.getAttribute(name) === wanted.getAttribute(name));
   }
-  syncAttributes(live, wanted);
+  syncAttributes(live, wanted, hooks.kept);
   morphChildren(live, wanted, hooks);
   return true;
 }
 
-function syncAttributes(live, wanted) {
+function syncAttributes(live, wanted, kept) {
   for (const { name, value } of wanted.attributes) if (live.getAttribute(name) !== value) live.setAttribute(name, value);
   if (live.attributes.length === wanted.attributes.length) return;
-  for (const name of live.getAttributeNames()) if (!wanted.hasAttribute(name)) live.removeAttribute(name);
+  for (const name of live.getAttributeNames()) if (!wanted.hasAttribute(name) && !kept?.has(name)) live.removeAttribute(name);
 }

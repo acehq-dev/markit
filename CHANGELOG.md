@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Web: a render with nothing selected no longer reads the document's selection, which made the browser bring style and layout up to date on every streamed update. The `selectionchange` listener records whether anything is selected; selected formulas are still marked as text streams.
+- Web: `hostAttributes` names attributes the host sets on drawn elements (for example `['data-part']`); updating an element in place leaves them instead of removing them each streamed update.
+
 ## 0.2.1
 
 - Export `LineHighlighter` from `@markit/web`, backed by the renderer's shared Wasm worker or in-process instance, with `setText`, `edit`, `tokens`, `setBudget`, `advance`, and `free`/`dispose`.

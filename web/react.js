@@ -20,8 +20,8 @@ class MarkitController {
     if (this.#element === element) return;
     this.#detach();
     this.#element = element;
-    const { workerURL, worker, wasm, grammarWasm, codeRendering, code, flavor, lazy } = this.#latest.current;
-    const options = { workerURL, worker, wasm, grammarWasm, codeRendering, code, flavor };
+    const { workerURL, worker, wasm, grammarWasm, codeRendering, code, flavor, hostAttributes, lazy } = this.#latest.current;
+    const options = { workerURL, worker, wasm, grammarWasm, codeRendering, code, flavor, hostAttributes };
     // Callbacks are read when used, so new closures never recreate the renderer.
     for (const name of OPTIONS) Object.defineProperty(options, name, { enumerable: true, get: () => this.#latest.current[name] });
     this.#renderer = new MarkitRenderer(element, options);

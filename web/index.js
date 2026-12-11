@@ -31,10 +31,13 @@ export class MarkitRenderer {
   #hold = new StreamHold(); #holdStale = true; #floor = 0;
   /** The last source given, and whether every source since the last request only grew. */
   #given; #grown = false;
+  /** Attributes the host sets on drawn elements, which updating an element in place leaves. */
+  #hostAttributes;
   constructor(element, options = {}) {
     this.#element = element;
     this.#options = options;
     const code = options.code ?? {};
+    this.#hostAttributes = new Set(options.hostAttributes ?? []);
     this.#codeOptions = { lineNumbersFrom: code.lineNumbersFrom ?? 1, collapseAfter: code.collapseAfter, codeRendering: options.codeRendering, gpu: this.#gpu };
     element.classList.add('markit');
     // The element's own realm: jsdom rejects another realm's AbortSignal.
@@ -181,6 +184,7 @@ export class MarkitRenderer {
       code: (live, wanted) => this.#keepCode(live, wanted, payload),
       added: node => added.push(node),
       removed: node => this.#release(node),
+      kept: this.#hostAttributes,
     });
   }
   /** Keeps a live code section when its fence only grew. */
