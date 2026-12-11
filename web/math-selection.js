@@ -10,11 +10,14 @@
 
 const HIGHLIGHT = 'markit-selection';
 const MATH = '.mk-math';
-/** One selectionchange listener per document, shared by its renderers. */
+/** One selectionchange listener per document, shared by its renderers. It also
+ * records whether anything is selected: reading the selection makes the browser
+ * bring style and layout up to date, so a render with nothing selected skips it.
+ * A selection made between renders is marked by the listener when it fires. */
 const documents = new WeakMap();
 
 export class MathSelection {
-  #root; #marked = new Set();
+  #root; #marked = new Set(); #shared;
   constructor(root, signal) {
     this.#root = root;
     const doc = root.ownerDocument, view = doc.defaultView;
@@ -31,12 +34,14 @@ export class MathSelection {
     let shared = documents.get(doc);
     if (!shared) {
       const members = new Set();
-      const changed = () => { mirror(doc); for (const member of members) member.refresh(); };
-      shared = { members, changed };
+      // `selected` starts unknown (true), so the first refresh reads the real selection.
+      const changed = () => { mirror(doc, selectedRanges(doc, shared)); for (const member of members) member.refresh(); };
+      shared = { members, changed, selected: true };
       doc.addEventListener('selectionchange', changed);
       documents.set(doc, shared);
     }
     shared.members.add(this);
+    this.#shared = shared;
     signal.addEventListener('abort', () => {
       shared.members.delete(this);
       if (shared.members.size) return;
@@ -47,7 +52,8 @@ export class MathSelection {
   }
   /** Marks the formulas the selection touches. Rendering replaces marked nodes, so it calls this again. */
   refresh() {
-    const ranges = selectedRanges(this.#root.ownerDocument).filter(range => range.intersectsNode(this.#root));
+    if (!this.#shared.selected && !this.#marked.size) return;
+    const ranges = selectedRanges(this.#root.ownerDocument, this.#shared).filter(range => range.intersectsNode(this.#root));
     if (!ranges.length && !this.#marked.size) return;
     const next = new Set();
     if (ranges.length) {
@@ -61,17 +67,18 @@ export class MathSelection {
   }
 }
 
-function selectedRanges(doc) {
+/** The document's selected ranges; records in `shared` whether there were any. */
+function selectedRanges(doc, shared) {
   const selection = doc.getSelection();
-  if (!selection || selection.isCollapsed) return [];
+  shared.selected = Boolean(selection && !selection.isCollapsed);
+  if (!shared.selected) return [];
   return Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index));
 }
 
 /** Copies the selection into the custom highlight; ranges are copies so the highlight never aliases the selection. */
-function mirror(doc) {
+function mirror(doc, ranges) {
   const view = doc.defaultView, registry = view?.CSS?.highlights;
   if (!registry || !view.Highlight) return;
-  const ranges = selectedRanges(doc);
   if (ranges.length) registry.set(HIGHLIGHT, new view.Highlight(...ranges.map(range => range.cloneRange())));
   else registry.delete(HIGHLIGHT);
 }

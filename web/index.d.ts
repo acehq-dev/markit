@@ -44,6 +44,10 @@ export interface MarkitOptions {
   code?: MarkitCodeOptions;
   /** Default `default`. Fixed for the renderer's lifetime. */
   flavor?: MarkitFlavor;
+  /** Attributes the host sets on drawn elements (for example `['data-part']`). Updating an
+   * element in place leaves them; an element a render replaces or adds comes without them.
+   * Fixed for the renderer's lifetime. */
+  hostAttributes?: readonly string[];
   onLink?: (url: string) => void;
   onReference?: (reference: MarkitReference) => void;
   /** Supplies authorized PNG, JPEG, WebP or GIF bytes for Markdown images and, in

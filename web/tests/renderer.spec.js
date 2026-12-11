@@ -156,3 +156,28 @@ test('WebGPU requests retain Unicode shaping and diff backgrounds through text r
   });
   expect(result).toEqual({unicode:true,diff:true,requests:0,canvas:false});
 });
+
+test('attributes the host names survive streaming updates of the open block; others do not', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const { MarkitRenderer } = await import('/index.js');
+    const element = document.createElement('div');
+    document.body.append(element);
+    const renderer = new MarkitRenderer(element, { hostAttributes: ['data-part'] });
+    await renderer.render('See [the notes](https://example.com) and `code` here', { finalized: false });
+    const link = element.querySelector('a'), code = element.querySelector('code');
+    link.setAttribute('data-part', 'link'); code.setAttribute('data-part', 'inline-code'); link.setAttribute('data-stray', '');
+    await renderer.render('See [the notes](https://example.com) and `code` here while more text streams', { finalized: false });
+    const after = { link: element.querySelector('a'), code: element.querySelector('code') };
+    const summary = {
+      same: after.link === link && after.code === code,
+      link: after.link.getAttribute('data-part'),
+      code: after.code.getAttribute('data-part'),
+      stray: after.link.hasAttribute('data-stray'),
+      text: element.textContent.trim(),
+    };
+    renderer.destroy();
+    element.remove();
+    return summary;
+  });
+  expect(result).toEqual({ same: true, link: 'link', code: 'inline-code', stray: false, text: 'See the notes and code here while more text streams' });
+});
