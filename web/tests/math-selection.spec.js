@@ -122,3 +122,54 @@ test('double-clicking a formula selects all of it; a word still selects the word
   await page.mouse.dblclick(...word);
   expect(await page.evaluate(() => getSelection().toString().trim())).toBe('Recognize');
 });
+
+/** Streams `text` into the demo renderer a word at a time from its `from`th word, each update waiting for its frame. */
+async function streamInto(page, text, from = 1) {
+  await page.evaluate(async ({ text, from }) => {
+    const words = text.split(' ');
+    for (let count = from; count <= words.length; count++) await window.renderer.render(words.slice(0, count).join(' '), { finalized: false });
+  }, { text, from });
+}
+
+test('streaming with nothing selected never reads the selection, which would force a layout', async ({ page }) => {
+  await page.evaluate(() => getSelection().removeAllRanges());
+  // The selectionchange that records the empty selection.
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
+  await page.evaluate(() => {
+    window.selectionReads = 0;
+    const read = Document.prototype.getSelection;
+    Document.prototype.getSelection = function () { window.selectionReads++; return read.call(this); };
+  });
+  await streamInto(page, 'Recognize $x^2$ as a square and keep streaming more words into the open paragraph');
+  await expect(page.locator('#preview .mk-math')).toHaveCount(1);
+  expect(await page.evaluate(() => window.selectionReads)).toBe(0);
+});
+
+test('a formula selected while its answer streams stays selected and painted', async ({ page }) => {
+  await streamInto(page, 'Start $x^2$ and');
+  await page.locator('#preview .mk-math').first().dblclick();
+  await expect(page.locator('#preview .mk-math').first()).toHaveAttribute('data-selected', '');
+  await streamInto(page, 'Start $x^2$ and the paragraph keeps growing while the person reads it', 4);
+  await expect(page.locator('#preview p')).toContainText('while the person reads it');
+  await expect(page.locator('#preview .mk-math').first()).toHaveAttribute('data-selected', '');
+  const kept = await page.evaluate(() => {
+    const range = getSelection().getRangeAt(0), around = document.createRange();
+    around.selectNode(document.querySelector('#preview .mk-math'));
+    return range.compareBoundaryPoints(Range.START_TO_START, around) === 0 && range.compareBoundaryPoints(Range.END_TO_END, around) === 0;
+  });
+  expect(kept).toBe(true);
+});
+
+test('a selection made between two streamed updates is marked', async ({ page }) => {
+  await streamInto(page, 'Start $x^2$ and');
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
+  await page.evaluate(async () => {
+    const range = document.createRange();
+    range.selectNode(document.querySelector('#preview .mk-math'));
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    // Rendered before the selectionchange event is delivered.
+    await window.renderer.render('Start $x^2$ and more', { finalized: false });
+  });
+  await expect(page.locator('#preview .mk-math').first()).toHaveAttribute('data-selected', '');
+});
