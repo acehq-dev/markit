@@ -40,8 +40,10 @@ pub(crate) const MAX_SOURCE: usize = 8 * 1024 * 1024;
 pub(crate) const MAX_RUNS: usize = 1 << 22;
 /// Fences inside rendered Markdown fall back to plain text above this many
 /// runs or bytes. HTML and JSON stream modes rebuild a fence's full output on
-/// every append, so their per-append cost grows with coloured runs.
-pub(crate) const FENCE_RUNS: usize = 8192;
+/// every append, so their per-append cost grows with coloured runs. Web and
+/// native patches send only what changed. Losing colours mid-stream repaints
+/// the whole block, so the limit sits far above any code in a chat answer.
+pub(crate) const FENCE_RUNS: usize = 1 << 16;
 pub(crate) const FENCE_SOURCE: usize = 1024 * 1024;
 /// Results with more runs are not memoized as tokens: they are rebuilt from
 /// runs on demand instead of doubling retained memory.
