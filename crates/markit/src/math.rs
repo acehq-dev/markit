@@ -230,12 +230,26 @@ pub(crate) struct Formula {
 pub(crate) struct Prepared<'a> {
     pub source: Cow<'a, str>,
     prefix: String,
+    /// Backticks around a placeholder: more than the text uses anywhere, so
+    /// an unmatched backtick before a formula never pairs with them.
+    ticks: String,
     pub formulas: Vec<Formula>,
     mappings: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
     pub unclosed: Option<usize>,
+    /// The first opener whose reading text appended later could change.
+    pub undecided: Option<usize>,
 }
 
 impl Prepared<'_> {
+    /// Inline code naming formula `number`, kept apart from backticks on
+    /// either side of it.
+    fn push_placeholder(&self, number: usize, output: &mut String) {
+        let Self { prefix, ticks, .. } = self;
+        if output.ends_with('`') {
+            output.push_str(&format!("<!--{prefix}-->"));
+        }
+        output.push_str(&format!("{ticks}{prefix}{number}{ticks}<!--{prefix}-->"));
+    }
     pub fn is_separator(&self, text: &str) -> bool {
         text.strip_prefix("<!--")
             .and_then(|text| text.strip_suffix("-->"))
@@ -274,15 +288,20 @@ pub(crate) fn prepare(source: &str) -> Prepared<'_> {
     let mut prepared = Prepared {
         source: Cow::Borrowed(source),
         prefix: "MARKITMATH".into(),
+        ticks: "`".into(),
         formulas: Vec::new(),
         mappings: Vec::new(),
         unclosed: None,
+        undecided: None,
     };
     if !source.contains('$') && !source.contains("\\(") && !source.contains("\\[") {
         return prepared;
     }
     while source.contains(&prepared.prefix) {
         prepared.prefix.push('X');
+    }
+    while source.contains(&prepared.ticks) {
+        prepared.ticks.push('`');
     }
     let mut protected = Vec::new();
     let parser = crate::parser(source);
@@ -382,6 +401,7 @@ pub(crate) fn prepare(source: &str) -> Prepared<'_> {
             };
             let key = (closing, index + tail.len());
             let mut found = None;
+            let mut rejected = false;
             let mut search = open_len;
             while !missing.contains(&key) {
                 let Some(offset) = tail[search..].find(closing) else {
@@ -409,9 +429,14 @@ pub(crate) fn prepare(source: &str) -> Prepared<'_> {
                     break;
                 }
                 if open_len == 1 {
+                    rejected = true;
                     break;
                 }
                 search = end + closing.len();
+            }
+            let read = found.map_or(tail.len(), |end| end + closing.len());
+            if !rejected && index + read == source.len() {
+                prepared.undecided.get_or_insert(index);
             }
             if let Some(end) = found {
                 let finish = end + closing.len();
@@ -422,10 +447,7 @@ pub(crate) fn prepare(source: &str) -> Prepared<'_> {
                     display,
                 });
                 let prepared_start = output.len();
-                output.push_str(&format!(
-                    "`{}{number}`<!--{}-->",
-                    prepared.prefix, prepared.prefix
-                ));
+                prepared.push_placeholder(number, &mut output);
                 prepared
                     .mappings
                     .push((prepared_start..output.len(), index..index + finish));
@@ -443,10 +465,7 @@ pub(crate) fn prepare(source: &str) -> Prepared<'_> {
                     prepared.unclosed.get_or_insert(index);
                 }
                 let prepared_start = output.len();
-                output.push_str(&format!(
-                    "`{}{number}`<!--{}-->",
-                    prepared.prefix, prepared.prefix
-                ));
+                prepared.push_placeholder(number, &mut output);
                 prepared
                     .mappings
                     .push((prepared_start..output.len(), index..index + 2));

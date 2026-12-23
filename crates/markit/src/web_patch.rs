@@ -14,26 +14,82 @@ fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(bytes);
 }
 
-/// Version 1 little-endian patch. `flags` bit 0 embeds source bytes, bit 1 is
-/// a diff fence, bit 2 embeds a file name, bit 3 appends diff rows. Packed
-/// words match `highlight_packed`; diff rows match `diff_rows_packed`.
+/// The open last block, sent as the HTML after what the worker already has.
+pub(crate) struct WebExtension {
+    pub index: usize,
+    /// UTF-16 units of the block's current HTML that stay.
+    pub keep_utf16: usize,
+    pub html: String,
+    pub codes: Vec<WebCode>,
+    pub finalized: bool,
+    pub source_bytes: usize,
+    pub parsed_bytes: usize,
+}
+
+/// Version 2 little-endian patch. Each block starts with the UTF-16 units of
+/// the HTML the worker holds for it that stay in front of the block's own.
+/// `flags` bit 0 embeds source bytes, bit 1 is a diff fence, bit 2 embeds a
+/// file name, bit 3 appends diff rows. Packed words match `highlight_packed`;
+/// diff rows match `diff_rows_packed`.
 pub fn encode_web_patch(patch: &RenderPatch) -> Vec<u8> {
     let mut out = Vec::with_capacity(256);
-    out.extend_from_slice(MAGIC);
-    put_u32(&mut out, 1);
-    put_u32(&mut out, patch.replace_from as u32);
-    put_u32(&mut out, u32::from(patch.finalized));
-    put_u32(&mut out, patch.source_bytes as u32);
-    put_u32(&mut out, patch.parsed_bytes as u32);
-    put_u32(&mut out, patch.blocks.len() as u32);
+    encode_header(
+        &mut out,
+        patch.replace_from,
+        patch.finalized,
+        patch.source_bytes,
+        patch.parsed_bytes,
+        patch.blocks.len(),
+    );
     for block in &patch.blocks {
-        put_bytes(&mut out, block.html.as_bytes());
-        put_u32(&mut out, block.codes.len() as u32);
-        for code in &block.codes {
-            encode_code(&mut out, code);
-        }
+        encode_block(&mut out, 0, &block.html, &block.codes);
     }
     out
+}
+
+pub(crate) fn encode_web_extension(extension: &WebExtension) -> Vec<u8> {
+    let mut out = Vec::with_capacity(256);
+    encode_header(
+        &mut out,
+        extension.index,
+        extension.finalized,
+        extension.source_bytes,
+        extension.parsed_bytes,
+        1,
+    );
+    encode_block(
+        &mut out,
+        extension.keep_utf16,
+        &extension.html,
+        &extension.codes,
+    );
+    out
+}
+
+fn encode_header(
+    out: &mut Vec<u8>,
+    replace_from: usize,
+    finalized: bool,
+    source_bytes: usize,
+    parsed_bytes: usize,
+    blocks: usize,
+) {
+    out.extend_from_slice(MAGIC);
+    put_u32(out, 2);
+    put_u32(out, replace_from as u32);
+    put_u32(out, u32::from(finalized));
+    put_u32(out, source_bytes as u32);
+    put_u32(out, parsed_bytes as u32);
+    put_u32(out, blocks as u32);
+}
+
+fn encode_block(out: &mut Vec<u8>, keep_utf16: usize, html: &str, codes: &[WebCode]) {
+    put_u32(out, keep_utf16 as u32);
+    put_bytes(out, html.as_bytes());
+    put_u32(out, codes.len() as u32);
+    for code in codes {
+        encode_code(out, code);
+    }
 }
 
 fn encode_code(out: &mut Vec<u8>, code: &WebCode) {
@@ -106,12 +162,13 @@ mod tests {
         let encoded = encode_web_patch(&patch);
         assert_eq!(&encoded[..4], b"MKWP");
         let mut at = 4;
-        assert_eq!(take_u32(&encoded, &mut at), 1);
+        assert_eq!(take_u32(&encoded, &mut at), 2);
         assert_eq!(take_u32(&encoded, &mut at), 0);
         let _finalized = take_u32(&encoded, &mut at);
         let _source_bytes = take_u32(&encoded, &mut at);
         let _parsed = take_u32(&encoded, &mut at);
         assert_eq!(take_u32(&encoded, &mut at), 1);
+        assert_eq!(take_u32(&encoded, &mut at), 0);
         let html = take_bytes(&encoded, &mut at);
         assert!(std::str::from_utf8(html).unwrap().contains("mk-codeblock"));
         assert_eq!(take_u32(&encoded, &mut at), 1);

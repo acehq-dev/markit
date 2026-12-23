@@ -20,6 +20,10 @@ pub(crate) struct OpenFence {
 
 impl OpenFence {
     pub(crate) fn new(source: &str, start: usize, info: &str) -> Option<Self> {
+        // Up to three spaces before the fence are taken off every line.
+        if source[..start].ends_with(' ') {
+            return None;
+        }
         let opening_end = source[start..].find('\n')? + start + 1;
         let opening = &source[start..opening_end - 1];
         let marker = *opening.as_bytes().first()?;
@@ -70,9 +74,10 @@ impl OpenFence {
     /// Fence body as pulldown reports it. It only grows while the fence is open.
     fn code<'a>(&self, source: &'a str) -> &'a str {
         let code = &source[self.body..];
-        // pulldown omits an unfinished whitespace-only last line.
+        // pulldown omits an unfinished last line of up to three spaces, which
+        // may still indent the closing fence.
         let line = code.rfind('\n').map_or(0, |at| at + 1);
-        if code[line..].bytes().all(|b| matches!(b, b' ' | b'\t')) {
+        if matches!(&code[line..], "" | " " | "  " | "   ") {
             &code[..line]
         } else {
             code

@@ -22,6 +22,8 @@ mod reference;
 mod span_index;
 mod stream;
 mod stream_fence;
+mod stream_items;
+mod stream_part;
 mod web_patch;
 pub use span_index::SpanIndex;
 pub use web_patch::encode_web_patch;

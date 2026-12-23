@@ -20,10 +20,10 @@ pub(crate) mod stream;
 mod tasks;
 mod text;
 
-pub(crate) use footnotes::{may_define, Footnotes};
+pub(crate) use footnotes::{may_define, Footnotes, Numbers};
 pub(crate) use html_out::CodeRenderer;
 pub use tasks::with_task;
-pub(crate) use tasks::Marks;
+pub(crate) use tasks::{MarkScanner, Marks};
 
 use crate::document::{Builder, Document};
 pub(crate) use front::Front;
@@ -46,7 +46,7 @@ fn read<'a>(
         scanner.event(&event, range);
         events.push(event);
     }
-    let footnotes = Footnotes::collect(events.iter());
+    let footnotes = Footnotes::collect(Default::default(), events.iter());
     (events, scanner.take(), footnotes)
 }
 

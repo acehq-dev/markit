@@ -4,8 +4,9 @@
 const decoder = new TextDecoder();
 const MAX_SOURCE = 8 * 1024 * 1024;
 
-/** MKWP version 1. Packed ranges are copied out so string lengths need not be aligned. */
-export function decodeWebPatch(bytes) {
+/** MKWP version 2. Packed ranges are copied out so string lengths need not be aligned.
+ * `last` is the HTML this stream's last block has now, which a long open list or table extends. */
+export function decodeWebPatch(bytes, last = '') {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let cursor = 0;
   const u32 = () => {
@@ -27,7 +28,7 @@ export function decodeWebPatch(bytes) {
   };
   if (decoder.decode(bytes.subarray(0, 4)) !== 'MKWP') throw new Error('Bad web patch');
   cursor = 4;
-  if (u32() !== 1) throw new Error('Unsupported web patch');
+  if (u32() !== 2) throw new Error('Unsupported web patch');
   const patch = {
     replace_from: u32(),
     finalized: u32() !== 0,
@@ -37,7 +38,7 @@ export function decodeWebPatch(bytes) {
   };
   const blocks = u32();
   for (let blockIndex = 0; blockIndex < blocks; blockIndex++) {
-    const html = text();
+    const kept = u32(), html = last.slice(0, kept) + text();
     const codes = [];
     const codeCount = u32();
     for (let codeIndex = 0; codeIndex < codeCount; codeIndex++) {
@@ -78,7 +79,7 @@ const resync = () => Object.assign(new Error('Markit stream out of sync'), { cod
  * `{ result, transfers }`, or undefined for a release.
  */
 export function createMarkitCore(wasm, loadGrammar) {
-  /** stream id -> { stream, previous, flavor } */
+  /** stream id -> { stream, previous, flavor, last: HTML of its last block } */
   const streams = new Map();
   /** highlighter id -> wasm LineHighlighter */
   const highlighters = new Map();
@@ -100,17 +101,19 @@ export function createMarkitCore(wasm, loadGrammar) {
       if (data.append !== undefined) throw resync();
     }
     if (!entry) {
-      entry = { stream: flavor === 'default' ? wasm.MarkdownStream.web() : wasm.MarkdownStream.webFlavor(flavor), previous: '', flavor };
+      entry = { stream: flavor === 'default' ? wasm.MarkdownStream.web() : wasm.MarkdownStream.webFlavor(flavor), previous: '', last: '', flavor };
       streams.set(data.stream, entry);
     }
     let delta;
     if (data.append !== undefined) delta = data.append;
     else if (data.source.startsWith(entry.previous)) delta = data.source.slice(entry.previous.length);
-    else { entry.stream.reset(); entry.previous = ''; delta = data.source; }
+    else { entry.stream.reset(); entry.previous = entry.last = ''; delta = data.source; }
     if (entry.previous.length + delta.length > MAX_SOURCE) throw new Error('Invalid or oversized document');
     const packed = entry.stream.appendPacked(delta, !!data.finalized);
     entry.previous += delta;
-    return decodeWebPatch(packed);
+    const patch = decodeWebPatch(packed, entry.last);
+    if (patch.blocks.length) entry.last = patch.blocks.at(-1).html;
+    return patch;
   };
   const highlighter = data => {
     const line = highlighters.get(data.highlighter);

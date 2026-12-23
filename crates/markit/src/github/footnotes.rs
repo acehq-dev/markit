@@ -12,9 +12,12 @@ pub(crate) struct Definition<'a> {
     pub events: Vec<Event<'a>>,
 }
 
+/// Note numbers by label.
+pub(crate) type Numbers = HashMap<String, usize>;
+
 #[derive(Default)]
 pub(crate) struct Footnotes<'a> {
-    numbers: HashMap<String, usize>,
+    pub numbers: Numbers,
     /// Referenced definitions, by number.
     pub definitions: Vec<Definition<'a>>,
 }
@@ -24,12 +27,15 @@ fn key(label: &str) -> String {
 }
 
 impl<'a> Footnotes<'a> {
-    /// Number and gather the notes of a whole document, in event order.
-    pub(crate) fn collect<'e>(events: impl Iterator<Item = &'e Event<'a>>) -> Self
+    /// Number and gather notes in event order, continuing from the `numbers`
+    /// that earlier text gave. A whole document starts with none.
+    pub(crate) fn collect<'e>(
+        mut numbers: Numbers,
+        events: impl Iterator<Item = &'e Event<'a>>,
+    ) -> Self
     where
         'a: 'e,
     {
-        let mut numbers: HashMap<String, usize> = HashMap::new();
         let mut found: Vec<(CowStr<'a>, Vec<Event<'a>>)> = Vec::new();
         let mut open: Option<(CowStr<'a>, Vec<Event<'a>>, usize)> = None;
         for event in events {

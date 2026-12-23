@@ -84,7 +84,7 @@ the sentinel `0xffffffff`; the empty file string differs from absence.
 
 Tags 23 to 30 only occur in GitHub and agent flavour documents. They are additive: the
 record layout, header and transport version are unchanged (MKBP 1, MKNP 2,
-MKWP 1). The bundled Swift, Kotlin and test readers decode them; an older
+MKWP 2). The bundled Swift, Kotlin and test readers decode them; an older
 reader that rejects unknown tags must be updated before it reads GitHub
 flavour output.
 
@@ -157,13 +157,19 @@ color strings, optional full grammars, and FFI ownership/error handling.
 `StreamRenderer::append_native_patch`, `markit_stream_append_patch` (C) and `Markit.nativeAppendPatch` (JNI) return version 2. Swift `MarkitStream` and Kotlin `MarkitStream` use it; their public `MarkitPatch` is unchanged. The header is the version 1 header with version 2. Each block then starts with a `u32` kind:
 
 - Kind 0, whole document: `u32` length and an MKBP packet, as in version 1.
-- Kind 1, open-fence extension: four `u32` words, then `u32` length and an MKBP packet.
+- Kind 1, extension of an open fence, list or table: four `u32` words, then `u32` length and an MKBP packet.
   - `keep_text_utf16`: keep this many UTF-16 units of the host's current text for this block, then append the packet's text.
   - `head`: the first `head` spans of the packet come first.
   - `keep_from`, `keep_to`: then the host's current spans in `[keep_from, keep_to)`.
   - Then the rest of the packet's spans. Span offsets are absolute in the extended text, so a packet span may end past the packet's own text. The packet's blocks replace the host's blocks.
 
 Kind 1 always applies to the block the host already holds at `replace_from + i`. A host that rejects a patch must stop applying later patches from that stream, because Rust has already advanced. An unchanged open fence sends `replace_from = index + 1` and no blocks. While a fence is open and its syntax tones for earlier lines cannot change, each patch carries only the appended text and its spans, so a long live fence costs time proportional to the append, not the fence. The host still concatenates text and copies its kept span range, which is linear in the fence on the host side.
+
+A top-level list or table longer than 512 bytes is sent the same way: the host keeps the finished items and each patch carries the last two. A table's own span grows with it, so it is the one `head` span. Rust parses and renders only those open items (`stream_items.rs`). It reads the whole block again when an update could reach further back: the block ends, the list turns loose, or a link or footnote definition arrives.
+
+### MKWP version 2
+
+`StreamRenderer::append_web_patch` (Wasm `appendPacked`) is private to the bundled worker. Each block starts with a `u32` count of UTF-16 units: the HTML that stays from the last block the worker decoded, before the block's own HTML. It is 0 except for a growing list or table.
 
 The Rust model in `tests/native_patch.rs` replays version 2 patches and compares every step against the eager JSON stream for long Rust, Python, diff, plain and dense fences appended by line, by 7 bytes and by character.
 

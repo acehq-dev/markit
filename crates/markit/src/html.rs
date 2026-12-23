@@ -20,8 +20,8 @@ pub(crate) fn escape_into(text: &str, escaped: &mut String) {
 }
 
 pub(crate) fn bare_links(text: &str) -> Vec<(std::ops::Range<usize>, String)> {
-    // linkify only emits schemes, e-mail addresses, and www-prefixed hosts.
-    if !text.bytes().any(|b| b == b':' || b == b'@') && !contains_www(text.as_bytes()) {
+    // linkify only finds `scheme://` addresses and e-mail addresses.
+    if !text.contains('@') && !text.contains("://") {
         return Vec::new();
     }
     let mut finder = linkify::LinkFinder::new();
@@ -32,23 +32,12 @@ pub(crate) fn bare_links(text: &str) -> Vec<(std::ops::Range<usize>, String)> {
             let raw = link.as_str();
             let url = if link.kind() == &linkify::LinkKind::Email {
                 format!("mailto:{raw}")
-            } else if raw.starts_with("www.") {
-                format!("https://{raw}")
             } else {
                 raw.into()
             };
             crate::is_safe_url(&url).then_some((link.start()..link.end(), url))
         })
         .collect()
-}
-
-fn contains_www(bytes: &[u8]) -> bool {
-    bytes.windows(4).any(|window| {
-        window[0].eq_ignore_ascii_case(&b'w')
-            && window[1].eq_ignore_ascii_case(&b'w')
-            && window[2].eq_ignore_ascii_case(&b'w')
-            && window[3] == b'.'
-    })
 }
 
 /// Reuse the caller's allocation. Raw HTML is always escaped. Code, math and
