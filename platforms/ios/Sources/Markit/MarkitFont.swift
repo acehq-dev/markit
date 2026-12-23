@@ -77,8 +77,8 @@ public struct MarkitColorPair: Equatable, @unchecked Sendable {
     public func color(for style: UIUserInterfaceStyle?) -> UIColor {
         switch style {
         case .some(.dark): return dark
-        case .some: return light
-        case .none:
+        case .some(.light): return light
+        default:
             let light = self.light, dark = self.dark
             return UIColor { $0.userInterfaceStyle == .dark ? dark : light }
         }

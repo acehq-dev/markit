@@ -73,6 +73,16 @@ public struct MarkitTheme: Equatable, @unchecked Sendable {
     public var maxAttachmentWidth: CGFloat = 320
     public var maxImageHeight: CGFloat = 320
 
+    // MARK: Only in `MarkitAnswerView`
+    public var codeLineSpacing: CGFloat = 3
+    public var codeHeaderHeight: CGFloat = 32
+    public var inlineCodeRadius: CGFloat = 0
+    /// Around code and tables.
+    public var borderWidth: CGFloat = 1
+    /// Faces for bold text, by the PostScript name of the regular one, for
+    /// fonts whose family has no bold face of its own.
+    public var boldFaces: [String: String] = [:]
+
     public init() {}
 
     /// The built-in look.

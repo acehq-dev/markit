@@ -104,7 +104,7 @@ final class InlineCodeBlockView: InlineBlockView {
     }
 
     /// Lines before `start` are where they were.
-    private nonisolated static func findLines(_ lineStarts: inout [Int], from start: Int, in range: NSRange, text: NSString) {
+    nonisolated static func findLines(_ lineStarts: inout [Int], from start: Int, in range: NSRange, text: NSString) {
         guard range.length > 0 else { lineStarts = []; return }
         if start == 0 { lineStarts = [0] } else { while let last = lineStarts.last, last > start { lineStarts.removeLast() } }
         var at = range.location + (lineStarts.last ?? 0)

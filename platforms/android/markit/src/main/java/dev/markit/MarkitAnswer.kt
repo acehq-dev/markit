@@ -24,6 +24,9 @@ class MarkitAnswer(flavor: MarkitFlavor = MarkitFlavor.DEFAULT) : Closeable {
     private var finishing = false
     private var scheduled = false
     private var wantedLook: MarkitLook? = null
+    /** How often something was asked for, and what of it [latest] shows. */
+    private var wanted = 0
+    private var met = 0
     @Volatile private var closed = false
 
     /** Guards everything below: one thread at a time parses and lays out. */
@@ -63,7 +66,7 @@ class MarkitAnswer(flavor: MarkitFlavor = MarkitFlavor.DEFAULT) : Closeable {
     /** The frame for [look] with all text so far, made on this thread if there is none yet. */
     fun frameNow(look: MarkitLook): MarkitFrame? {
         synchronized(queue) { wantedLook = look }
-        latest?.let { if (it.look == look && synchronized(queue) { inputs.isEmpty() }) return it }
+        latest?.let { if (it.look == look && synchronized(queue) { met == wanted }) return it }
         return work.withLock { advance(announce = false) }
     }
 
@@ -73,6 +76,7 @@ class MarkitAnswer(flavor: MarkitFlavor = MarkitFlavor.DEFAULT) : Closeable {
         val start = synchronized(queue) {
             if (closed) return
             change()
+            wanted++
             !scheduled.also { scheduled = true }
         }
         if (start) pool.execute { synchronized(queue) { scheduled = false }; work.withLock { advance(announce = true) } }
@@ -81,17 +85,17 @@ class MarkitAnswer(flavor: MarkitFlavor = MarkitFlavor.DEFAULT) : Closeable {
     /** Takes in everything asked for so far. Late text joins the text before it, so a slow phone does fewer, larger updates. */
     private fun advance(announce: Boolean): MarkitFrame? {
         if (closed) return null
-        val taken: List<Input>; val finish: Boolean; val look: MarkitLook?
-        synchronized(queue) { taken = inputs.toList(); inputs.clear(); finish = finishing; look = wantedLook }
+        val taken: List<Input>; val finish: Boolean; val look: MarkitLook?; val asked: Int
+        synchronized(queue) { taken = inputs.toList(); inputs.clear(); finish = finishing; look = wantedLook; asked = wanted }
         try {
             if (taken.isNotEmpty() || finish && stream != null) read(taken, finish)
             if (look == null) return null
             val before = frame?.takeIf { it.look == look }
-            if (before != null && dirty >= documents.size && before.documents.size == documents.size) return before
+            if (before != null && dirty >= documents.size && before.documents.size == documents.size) { synchronized(queue) { met = asked }; return before }
             val builder = builder?.takeIf { it.look == look } ?: FrameBuilder(look).also { builder = it }
             val made = builder.build(before, documents, if (before == null) 0 else minOf(dirty, documents.size), expanded, slots) ?: return null
             dirty = Int.MAX_VALUE
-            frame = made; latest = made
+            frame = made; synchronized(queue) { latest = made; met = asked }
             if (announce) { onSize?.invoke(made); onFrame?.invoke(made) }
             return made
         } catch (error: Exception) {

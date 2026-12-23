@@ -44,6 +44,8 @@ struct MarkitStyler {
     var diffBackgrounds = true
     /// GitHub task glyphs become tappable links (the host set `onTask`).
     var tasksEnabled = false
+    /// Later lines of a list item start under its first word, however wide its marker is.
+    var hangsLists = false
     let body: UIFont
     let monospace: UIFont
     let table: UIFont
@@ -99,7 +101,9 @@ struct MarkitStyler {
             let trait: UIFontDescriptor.SymbolicTraits = span.type == .emphasis ? .traitItalic : .traitBold
             let fallback = body
             output.enumerateAttribute(.font, in: local(span)) { value, subrange, _ in
-                output.addAttribute(.font, value: Self.fonts.font(value as? UIFont ?? fallback, adding: trait), range: subrange)
+                let font = value as? UIFont ?? fallback
+                let bold = trait == .traitBold ? theme.boldFaces[font.fontName].flatMap { UIFont(name: $0, size: font.pointSize) } : nil
+                output.addAttribute(.font, value: bold ?? Self.fonts.font(font, adding: trait), range: subrange)
             }
         }
         return output
@@ -134,6 +138,7 @@ struct MarkitStyler {
             if let color = theme.linkColor { output.addAttribute(.foregroundColor, value: color, range: local) }
         case .quote, .listItem:
             indent(span, in: output, at: local)
+            if hangsLists, span.type == .listItem, startsHere { hang(in: output, at: local) }
         case .diff:
             guard diffBackgrounds, let color = diffColor(span) else { return }
             output.addAttribute(.backgroundColor, value: color, range: local)
@@ -209,6 +214,41 @@ struct MarkitStyler {
         if quote { output.addAttribute(.foregroundColor, value: theme.secondaryTextColor, range: local) }
     }
 
+    private func hang(in output: NSMutableAttributedString, at local: NSRange) {
+        guard local.length > 0 else { return }
+        let text = output.string as NSString
+        let line = NSIntersectionRange(text.lineRange(for: NSRange(location: local.location, length: 0)), local)
+        let space = CharacterSet(charactersIn: " ")
+        let word = text.rangeOfCharacter(from: space.inverted, range: line)
+        guard word.location != NSNotFound else { return }
+        let gap = text.rangeOfCharacter(from: space, range: NSRange(location: word.location, length: NSMaxRange(line) - word.location))
+        guard gap.location != NSNotFound,
+              let style = (output.attribute(.paragraphStyle, at: line.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle
+        else { return }
+        let marker = text.substring(with: NSRange(location: line.location, length: NSMaxRange(gap) - line.location)) as NSString
+        style.headIndent = max(style.headIndent, style.firstLineHeadIndent + ceil(marker.size(withAttributes: [.font: body]).width))
+        output.addAttribute(.paragraphStyle, value: style, range: line)
+    }
+
+    /// Lines of code, coloured by `marks`: the syntax spans that touch them, in order.
+    /// Every line is `height` tall, whichever fonts its characters need.
+    func code(_ text: NSString, range: NSRange, marks: ArraySlice<MarkitSpan>, height: CGFloat) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = height
+        paragraph.maximumLineHeight = height
+        paragraph.lineSpacing = theme.codeLineSpacing
+        paragraph.alignment = .left
+        paragraph.baseWritingDirection = .leftToRight
+        let output = NSMutableAttributedString(string: text.substring(with: range),
+                                               attributes: [.font: monospace, .foregroundColor: theme.textColor, .paragraphStyle: paragraph])
+        for span in marks {
+            let shown = NSIntersectionRange(span.range, range)
+            guard shown.length > 0 else { continue }
+            output.addAttribute(.foregroundColor, value: syntaxColor(span), range: NSRange(location: shown.location - range.location, length: shown.length))
+        }
+        return output
+    }
+
     func diffColor(_ span: MarkitSpan) -> UIColor? {
         switch span.change {
         case "addition": return theme.diffAddition
@@ -230,7 +270,7 @@ struct MarkitStyler {
         // The source travels with the run even when no image is drawn, for copy and plain-text hosts.
         output.addAttribute(.markitRaw, value: span.raw ?? span.tex ?? "", range: local)
         guard local.length == 1, let data = span.pngData else { return }
-        let ink = traits.map { theme.textColor.resolvedColor(with: $0) } ?? theme.textColor
+        let ink = traits.flatMap { $0.userInterfaceStyle == .unspecified ? nil : theme.textColor.resolvedColor(with: $0) } ?? theme.textColor
         guard let image = MathImages.shared.image(data, ink: ink) else { return }
         let attachment = NSTextAttachment()
         attachment.image = image
