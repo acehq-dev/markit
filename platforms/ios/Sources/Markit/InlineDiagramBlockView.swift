@@ -18,7 +18,7 @@ final class InlineDiagramBlockView: InlineBlockView {
         let fallback = InlineCodeBlockView(host: self, document: document, plan: plan)
         addSubview(fallback)
         self.fallback = fallback
-        contentDidChange()
+        contentDidChange(from: 0)
     }
     required init?(coder: NSCoder) { fatalError("Created by MarkitInlineView") }
 
@@ -27,10 +27,15 @@ final class InlineDiagramBlockView: InlineBlockView {
         fallback?.discard()
     }
 
-    override func contentDidChange() {
+    override func restyle() {
+        fallback?.restyle()
+        super.restyle()
+    }
+
+    override func contentDidChange(from start: Int) {
         fallback?.update(document: document, plan: plan)
         requestDrawing()
-        super.contentDidChange()
+        super.contentDidChange(from: start)
     }
 
     /// Whether the host's drawing is showing (for tests and accessibility).

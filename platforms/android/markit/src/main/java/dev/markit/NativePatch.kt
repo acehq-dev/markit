@@ -6,10 +6,11 @@ import java.nio.ByteOrder
 
 /** Reader for MKNP v2 stream patches and their MKBP v1 documents (docs/binary-transport.md). */
 internal object NativePatchReader {
-    private val palette = arrayOf(
+    /** The renderer's eight syntax classes. Runs of one class share its fields. */
+    private val palette = listOf(
         "#24292f" to "#c9d1d9", "#6e7781" to "#8b949e", "#0a3069" to "#a5d6ff", "#0550ae" to "#79c0ff",
         "#cf222e" to "#ff7b72", "#8250df" to "#d2a8ff", "#953800" to "#ffa657", "#116329" to "#7ee787",
-    )
+    ).map { (light, dark) -> mapOf<String, Any>("light" to light, "dark" to dark) }
 
     private fun word(buffer: ByteBuffer, at: Int): Int {
         val value = buffer.getInt(at).toLong() and 0xffffffffL
@@ -78,46 +79,47 @@ internal object NativePatchReader {
         for (i in 0 until spanCount) {
             val at = spansAt + i * 40
             val start = word(buffer, at); val end = word(buffer, at + 4); val tag = word(buffer, at + 8)
-            val a = IntArray(7) { buffer.getInt(at + 12 + it * 4) }
             // Extension documents index the full extended text, not just `text`.
             require(start in 0..end) { "Malformed Markit document" }
-            var kind: String
-            val fields = HashMap<String, Any>(4)
+            fun a(index: Int) = buffer.getInt(at + 12 + index * 4)
+            val kind: String
+            var fields: Map<String, Any> = emptyMap()
             when (tag) {
-                1 -> { kind = "heading"; fields["level"] = a[0] }
+                1 -> { kind = "heading"; fields = mapOf("level" to a(0)) }
                 2 -> kind = "paragraph"
                 3 -> kind = "strong"
                 4 -> kind = "emphasis"
                 5 -> kind = "strikethrough"
                 6 -> kind = "code"
-                7 -> { kind = "code_block"; fields["language"] = string(a[0]) }
-                8 -> { kind = "link"; fields["url"] = string(a[0]) }
-                9 -> { kind = "image"; fields["url"] = string(a[0]) }
-                10 -> { kind = "quote"; fields["depth"] = a[0] }
-                11 -> { kind = "list_item"; fields["depth"] = a[0] }
+                7 -> { kind = "code_block"; fields = mapOf("language" to string(a(0))) }
+                8 -> { kind = "link"; fields = mapOf("url" to string(a(0))) }
+                9 -> { kind = "image"; fields = mapOf("url" to string(a(0))) }
+                10 -> { kind = "quote"; fields = mapOf("depth" to a(0)) }
+                11 -> { kind = "list_item"; fields = mapOf("depth" to a(0)) }
                 12 -> kind = "table"
                 13 -> kind = "table_header"
                 14 -> kind = "rule"
-                15 -> { kind = "reference"; fields["reference_kind"] = string(a[0]); fields["target"] = string(a[1]) }
-                16 -> { kind = "code_metadata"; if (a[0] != -1) fields["file"] = string(a[0]); fields["diff"] = a[1] != 0 }
-                17 -> { kind = "syntax"; val colors = palette.getOrNull(a[0]) ?: throw IllegalArgumentException("Malformed Markit document"); fields["light"] = colors.first; fields["dark"] = colors.second }
-                18 -> { kind = "diff"; fields["change"] = string(a[0]) }
+                15 -> { kind = "reference"; fields = mapOf("reference_kind" to string(a(0)), "target" to string(a(1))) }
+                16 -> { kind = "code_metadata"; fields = if (a(0) == -1) mapOf("diff" to (a(1) != 0)) else mapOf("file" to string(a(0)), "diff" to (a(1) != 0)) }
+                17 -> { kind = "syntax"; fields = palette.getOrNull(a(0)) ?: throw IllegalArgumentException("Malformed Markit document") }
+                18 -> { kind = "diff"; fields = mapOf("change" to string(a(0))) }
                 19 -> {
-                    kind = "math"; fields["tex"] = string(a[0]); fields["raw"] = string(a[1]); fields["display"] = a[2] != 0
-                    val (start, size) = blob(a[3])
-                    fields["png"] = Base64.encodeToString(bytes, start, size, Base64.NO_WRAP); fields["width"] = a[4]; fields["height"] = a[5]
+                    kind = "math"
+                    val (start, size) = blob(a(3))
+                    fields = mapOf("tex" to string(a(0)), "raw" to string(a(1)), "display" to (a(2) != 0),
+                        "png" to Base64.encodeToString(bytes, start, size, Base64.NO_WRAP), "width" to a(4), "height" to a(5))
                 }
-                20 -> { kind = "table_cell"; fields["row"] = a[0]; fields["column"] = a[1]; fields["header"] = a[2] != 0; fields["alignment"] = string(a[3]) }
-                21 -> { kind = "syntax"; fields["light"] = "#%06x".format(a[0]); fields["dark"] = "#%06x".format(a[1]) }
-                22 -> { kind = "syntax"; fields["light"] = string(a[0]); fields["dark"] = string(a[1]) }
-                23 -> { kind = "alert"; fields["alert"] = string(a[0]) }
-                24 -> { kind = "footnote_reference"; fields["label"] = string(a[0]); fields["number"] = a[1] }
-                25 -> { kind = "footnote_definition"; fields["label"] = string(a[0]); fields["number"] = a[1] }
-                26 -> { kind = "task"; fields["index"] = a[0]; fields["offset"] = a[1]; fields["checked"] = a[2] != 0 }
-                27 -> { kind = "diagram"; fields["language"] = string(a[0]); fields["source"] = string(a[1]) }
-                28 -> { kind = "video"; fields["url"] = string(a[0]) }
-                29 -> { kind = "html"; fields["tag"] = string(a[0]) }
-                30 -> { kind = "dark_image"; fields["url"] = string(a[0]) }
+                20 -> { kind = "table_cell"; fields = mapOf("row" to a(0), "column" to a(1), "header" to (a(2) != 0), "alignment" to string(a(3))) }
+                21 -> { kind = "syntax"; fields = mapOf("light" to "#%06x".format(a(0)), "dark" to "#%06x".format(a(1))) }
+                22 -> { kind = "syntax"; fields = mapOf("light" to string(a(0)), "dark" to string(a(1))) }
+                23 -> { kind = "alert"; fields = mapOf("alert" to string(a(0))) }
+                24 -> { kind = "footnote_reference"; fields = mapOf("label" to string(a(0)), "number" to a(1)) }
+                25 -> { kind = "footnote_definition"; fields = mapOf("label" to string(a(0)), "number" to a(1)) }
+                26 -> { kind = "task"; fields = mapOf("index" to a(0), "offset" to a(1), "checked" to (a(2) != 0)) }
+                27 -> { kind = "diagram"; fields = mapOf("language" to string(a(0)), "source" to string(a(1))) }
+                28 -> { kind = "video"; fields = mapOf("url" to string(a(0))) }
+                29 -> { kind = "html"; fields = mapOf("tag" to string(a(0))) }
+                30 -> { kind = "dark_image"; fields = mapOf("url" to string(a(0))) }
                 else -> throw IllegalArgumentException("Malformed Markit document")
             }
             spans.add(MarkitSpan(start, end, kind, fields))

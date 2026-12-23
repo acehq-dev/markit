@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0
+
+- Web: a fence that streams past 400 lines keeps its scrolling viewport, scroll position and visible rows; it was rebuilt on every update.
+- Web: a new list item or table row parses and compares only what follows the finished ones, instead of the whole list or table.
+- Web: code tokens carry a palette class (`mk-c-…`, coloured in `style.css`) instead of an inline style, and plain code is bare text. A host that overrides `pre span[style]` to switch themes now matches `pre :is(.mk-line, [class^=mk-c-], span[style])`.
+- Web: rows behind a fold are not laid out until the fence is unfolded. Their text stays in the page to select, search and copy.
+- Web: the rules that paint a selection beside inline math apply only to answers with inline math. They made every element of every answer check for a formula.
+- Web: a finished message lets go of its parser state, markup and colour ranges once four newer ones have finished. A later `render` sends the whole source again.
+- Web: a moving caret no longer re-reads the selection for every renderer on the page.
+- Web: `render` resolves with `changed_from`, the first top-level block the frame may have changed, so a host can limit its own work to those blocks.
+- Web: `codeRendering: 'webgpu'` draws again; it measured rows that were not on the page and always fell back.
+- iOS: an update draws only the lines, cells and rows after the first change. Text, code, lists and tables that did not change keep their views, layout and scroll position.
+- iOS: spans take 32 bytes instead of a dictionary each. `MarkitSpan.pngData` returns a formula's image without going through base64.
+- iOS: a text view becomes selectable when it is first touched or read by assistive technology, so opening an answer no longer sets up selection for every block.
+- iOS and Android: a finished answer lets go of its parser. A later `render` parses the whole source again.
+- Android: rows that look the same keep their views and changed rows update in the views they have, so a growing code block or table keeps its place; every update rebuilt them.
+- Android: a code line or table cell looks up only the spans over it, instead of every span in the answer.
+
 ## 0.2.2
 
 - Web: a render with nothing selected no longer reads the document's selection, which made the browser bring style and layout up to date on every streamed update. The `selectionchange` listener records whether anything is selected; selected formulas are still marked as text streams.

@@ -1,5 +1,12 @@
 .markit { --mk-ink:#24292f; --mk-muted:#6e7781; --mk-border:#d0d7de; --mk-surface:#f6f8fa; --mk-added:#1a7f37; --mk-removed:#cf222e; --mk-added-bg:#2ea04326; --mk-removed-bg:#f8514926; color:var(--mk-ink); font:16px/1.65 system-ui,sans-serif; overflow-wrap:anywhere; }
 @media(prefers-color-scheme:dark) { .markit { --mk-ink:#e6edf3; --mk-muted:#8b949e; --mk-border:#30363d; --mk-surface:#161b22; --mk-added:#3fb950; --mk-removed:#f85149; --mk-selection:#355274; } }
+/* One rule per colour of the engine's syntax palette (crates/markit/src/highlight/tone.rs). Hosts
+   with their own theme switch choose with `color:var(--mk-light)` or `var(--mk-dark)`. */
+.markit .mk-line { --mk-light:#24292f; --mk-dark:#c9d1d9; }
+.markit .mk-c-6e7781 { --mk-light:#6e7781; --mk-dark:#8b949e; } .markit .mk-c-0a3069 { --mk-light:#0a3069; --mk-dark:#a5d6ff; }
+.markit .mk-c-0550ae { --mk-light:#0550ae; --mk-dark:#79c0ff; } .markit .mk-c-cf222e { --mk-light:#cf222e; --mk-dark:#ff7b72; }
+.markit .mk-c-8250df { --mk-light:#8250df; --mk-dark:#d2a8ff; } .markit .mk-c-953800 { --mk-light:#953800; --mk-dark:#ffa657; }
+.markit .mk-c-116329 { --mk-light:#116329; --mk-dark:#7ee787; }
 .markit.mk-pending { white-space:pre-wrap; }
 .markit .mk-block { content-visibility:auto; contain-intrinsic-size:auto 80px; margin:0 0 16px; }
 .markit :is(p,h1,h2,h3,h4,h5,h6,ul,ol,pre,blockquote,table) { margin:0 0 12px; }
@@ -27,12 +34,17 @@
 .markit button:focus-visible,.markit [role=link]:focus-visible { outline:2px solid #0969da; outline-offset:2px; }
 .markit pre { overflow:auto; margin:0; padding:10px 0; tab-size:4; }
 .markit pre code { display:block; width:max-content; min-width:100%; font-size:13px; line-height:22px; }
-.markit pre span[style] { color:var(--mk-light); }
-@media(prefers-color-scheme:dark) { .markit pre span[style] { color:var(--mk-dark); } .markit a,.markit [role=link] { color:#79c0ff; } }
+.markit pre :is(.mk-line,[class^=mk-c-],span[style]) { color:var(--mk-light); }
+@media(prefers-color-scheme:dark) { .markit pre :is(.mk-line,[class^=mk-c-],span[style]) { color:var(--mk-dark); } .markit a,.markit [role=link] { color:#79c0ff; } }
 .markit .mk-line { display:block; min-height:22px; height:22px; padding-right:16px; white-space:pre; }
 .markit .mk-line::before { content:attr(data-line); display:inline-block; min-width:3ch; padding:0 14px; text-align:right; color:var(--mk-muted); user-select:none; }
 .markit .mk-line span { white-space:pre; } .markit .mk-line span:last-child { line-height:22px; }
 .markit .mk-line:last-child:empty { display:none; }
+/* Rows past the first 50 of a fence, in groups. While the fence is folded the browser skips the
+   groups behind the fold; rows are 22px tall and code is monospace, so their size is known. */
+.markit .mk-rows { display:block; }
+.markit [data-collapsed] .mk-rows { content-visibility:auto; contain-intrinsic-size:calc(var(--mk-columns)*1ch + var(--mk-gutter,3ch + 44px)) calc(var(--mk-rows)*22px); }
+.markit .mk-diff-rows { --mk-gutter:6ch + 50px; } .markit [data-numbers=off] .mk-rows { --mk-gutter:30px; }
 .markit [data-numbers=off] .mk-line::before { content:none; } .markit [data-numbers=off] .mk-line { padding-left:14px; }
 .markit .mk-line[class*=mk-diff-]::before { content:attr(data-old); min-width:3ch; padding:0 6px 0 10px; }
 .markit .mk-line[class*=mk-diff-] > :is(ins,del,span)::before { content:attr(data-new); display:inline-block; min-width:3ch; padding:0 12px 0 6px; text-align:right; color:var(--mk-muted); user-select:none; }

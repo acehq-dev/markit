@@ -84,17 +84,9 @@ public struct MarkitColorPair: Equatable, @unchecked Sendable {
         }
     }
 
-    /// The renderer's eight syntax classes, in palette order (text, comment, string,
-    /// constant, keyword, function/type, variable/attribute, tag/insertion).
-    static let defaultSyntaxHex: [(light: String, dark: String)] = [
-        ("#24292f", "#c9d1d9"), ("#6e7781", "#8b949e"), ("#0a3069", "#a5d6ff"), ("#0550ae", "#79c0ff"),
-        ("#cf222e", "#ff7b72"), ("#8250df", "#d2a8ff"), ("#953800", "#ffa657"), ("#116329", "#7ee787"),
-    ]
-    /// Palette index for a span's light colour, so a theme can replace a class.
-    static let defaultSyntaxIndex: [String: Int] = Dictionary(
-        uniqueKeysWithValues: defaultSyntaxHex.enumerated().map { ($0.element.light, $0.offset) })
+    /// The renderer's eight syntax classes, in palette order.
     public static var defaultSyntaxPalette: [MarkitColorPair] {
-        defaultSyntaxHex.map { MarkitColorPair(lightHex: $0.light, darkHex: $0.dark) }
+        MarkitSpan.palette.map { MarkitColorPair(lightHex: $0.light, darkHex: $0.dark) }
     }
 }
 #endif

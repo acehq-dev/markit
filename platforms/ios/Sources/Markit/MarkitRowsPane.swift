@@ -17,7 +17,7 @@ final class MarkitRowsPane: UIView, UITableViewDataSource {
         self.document = document; sourceRange = range; isTable = kind == "table"; self.theme = theme
         let text = document.text as NSString
         if isTable {
-            let spans = document.spans.filter { $0.kind == "table_cell" && $0.start >= range.location && $0.end <= NSMaxRange(range) }
+            let spans = document.spans.filter { $0.type == .tableCell && $0.start >= range.location && $0.end <= NSMaxRange(range) }
             let groups = Dictionary(grouping: spans, by: { $0.row ?? 0 })
             cells = groups.keys.sorted().map { groups[$0]!.sorted { ($0.column ?? 0) < ($1.column ?? 0) } }
             contentWidth = max(availableWidth, CGFloat(cells.first?.count ?? 1) * 160)
@@ -38,8 +38,8 @@ final class MarkitRowsPane: UIView, UITableViewDataSource {
         header.isLayoutMarginsRelativeArrangement = true; header.directionalLayoutMargins = .init(top: 6, leading: 12, bottom: 6, trailing: 12)
         header.backgroundColor = theme.codeHeaderBackground
         let label = UILabel(); label.font = theme.captionFont.font(compatibleWith: nil); label.textColor = theme.secondaryTextColor
-        let metadata = document.spans.first { $0.kind == "code_metadata" && $0.start == range.location }
-        label.text = isTable ? "Table" : metadata?.file ?? document.spans.first(where: { $0.kind == "code_block" && $0.start == range.location })?.language ?? "Code"
+        let metadata = document.spans.first { $0.type == .codeMetadata && $0.start == range.location }
+        label.text = isTable ? "Table" : metadata?.file ?? document.spans.first(where: { $0.type == .codeBlock && $0.start == range.location })?.language ?? "Code"
         label.lineBreakMode = .byTruncatingHead
         let button = UIButton(type: .system); button.setTitle("Copy", for: .normal); button.accessibilityLabel = isTable ? "Copy table" : "Copy code"
         let copyText = document.source(in: range)

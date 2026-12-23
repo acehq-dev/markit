@@ -11,7 +11,7 @@ public struct MarkitDocument: Decodable, Sendable {
         let text = self.text as NSString
         let range = NSIntersectionRange(requested ?? NSRange(location: 0, length: text.length), NSRange(location: 0, length: text.length))
         var result = "", at = range.location
-        for span in spans where span.kind == "math" && span.start >= range.location && span.end <= NSMaxRange(range) {
+        for span in spans where span.type == .math && span.start >= range.location && span.end <= NSMaxRange(range) {
             result += text.substring(with: NSRange(location: at, length: span.start - at))
             result += span.raw ?? span.tex ?? ""; at = span.end
         }
@@ -23,47 +23,6 @@ public struct MarkitBlock: Decodable, Sendable {
     public let start: Int
     public let end: Int
     public let kind: String
-    public var range: NSRange { NSRange(location: start, length: end - start) }
-}
-public struct MarkitSpan: Decodable, Sendable {
-    public let start: Int
-    public let end: Int
-    public let kind: String
-    public let level: Int?
-    public let depth: Int?
-    public let language: String?
-    public let url: String?
-    public let file: String?
-    public let diff: Bool?
-    public let light: String?
-    public let dark: String?
-    public let change: String?
-    public let tex: String?
-    public let raw: String?
-    public let display: Bool?
-    public let png: String?
-    public let width: Int?
-    public let height: Int?
-    public let row: Int?
-    public let column: Int?
-    public let header: Bool?
-    public let alignment: String?
-    public let target: String?
-    public let reference_kind: String?
-    /// GitHub flavour: `alert` kind (`note`, `tip`, `important`, `warning`, `caution`).
-    public let alert: String?
-    /// GitHub flavour: footnote label and number.
-    public let label: String?
-    public let number: Int?
-    /// GitHub flavour: a `task` box's order and the UTF-16 source offset of
-    /// the character inside its `[ ]`, and whether it is ticked.
-    public let index: Int?
-    public let offset: Int?
-    public let checked: Bool?
-    /// GitHub flavour: a `diagram` span's source (its `language` is set too).
-    public let source: String?
-    /// GitHub flavour: the element of an `html` span (`kbd`, `sub`, `details`, ...).
-    public let tag: String?
     public var range: NSRange { NSRange(location: start, length: end - start) }
 }
 
@@ -107,7 +66,13 @@ public enum MarkitError: Error { case renderFailed(status: UInt32), documentTooL
 
 public enum Markit {
     public static func parse(_ source: String, flavor: MarkitFlavor = .standard) throws -> MarkitDocument {
-        try request(Array(source.utf8), format: 0, flavor: flavor)
+        let bytes = Array(source.utf8)
+        do {
+            return try binaryDocument(bytes, flavor: flavor)
+        } catch is MarkitBinaryError {
+            // A binary record this build cannot read yet; JSON keeps unknown kinds.
+            return try request(bytes, format: 0, flavor: flavor)
+        }
     }
     /// Colours the whole source (up to 8 MiB of UTF-8; larger sources stay plain).
     /// Unknown non-empty languages use a generic lexer; "" and "text" stay plain.

@@ -1,28 +1,33 @@
 import { test, expect } from '@playwright/test';
 
-test('packed visible rows match Rust HTML for Unicode, multiline tokens, diff and nested fences', async ({ page }) => {
+for (const colorScheme of ['light', 'dark']) test(`packed visible rows paint like Rust HTML for Unicode, multiline tokens, diffs and every colour (${colorScheme})`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme });
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Ready');
   const failures = await page.evaluate(async () => {
     const wasm = await import('/pkg/markit_wasm.js'); await wasm.default();
     const { codeLines } = await import('/code-lines.js');
+    const { paintedRows } = await import('/tests/painted.js');
     const fixtures = [
       ['const café = "😀";\n/* multi\nline */\nfn()', 'ts'],
       ['-old\n+new\n@@ header\n context', 'diff'],
       ['', 'rust'], ['\n\n', 'unknown'],
       ['<x a="&">\r\ntext\n', 'html'],
+      ['// note\nclass Shelf extends Base { size = 0xff; run(a: Map) { return this.go("s", null); } }\n', 'ts'],
       // 8,000 runs: the largest fence that renderHtml still colours (its budget is 8,192).
       ['let x = 1;\n'.repeat(2000), 'rust'],
     ];
     const failures = [];
     for (const [source, language] of fixtures) {
       const markdown = '```' + language + '\n' + source + '\n```';
-      const baseline = document.createElement('div'); baseline.innerHTML = wasm.renderHtml(markdown);
+      const baseline = document.createElement('div'); baseline.className = 'markit'; document.body.append(baseline); baseline.innerHTML = wasm.renderHtml(markdown);
       const fullSource = baseline.querySelector('code').textContent;
-      const expected = [...baseline.querySelectorAll('.mk-line')];
       const lines = codeLines(fullSource, wasm.highlightCodePacked(fullSource, language), language === 'diff' ? wasm.diffRows(fullSource) : null);
-      for (let i = 0; i < expected.length; i++) {
-        if (lines.row(i).outerHTML !== expected[i].outerHTML) { failures.push({language, line: i}); break; }
-      }
+      const expected = paintedRows(baseline);
+      baseline.querySelector('code').replaceChildren(...lines.slice(0, lines.length));
+      const actual = paintedRows(baseline);
+      const line = expected.findIndex((row, index) => JSON.stringify(row) !== JSON.stringify(actual[index]));
+      if (line !== -1 || actual.length !== expected.length) failures.push({ language, line, expected: expected[line], actual: actual[line] });
+      baseline.remove();
     }
     return failures;
   });
@@ -44,14 +49,18 @@ test('initial DOM never constructs offscreen code rows and scrolling reconstruct
   await expect(page.locator('pre')).toContainText('last();');
 });
 
-test('nested code payloads render exactly like the existing Rust HTML API', async ({ page }) => {
+test('nested code payloads paint exactly like the existing Rust HTML API', async ({ page }) => {
   await page.goto('/'); await expect(page.locator('#status')).toContainText('Ready');
-  const equal = await page.evaluate(async () => {
+  const [actual, wanted] = await page.evaluate(async () => {
+    const { paintedRows } = await import('/tests/painted.js');
     const wasm = await import('/pkg/markit_wasm.js'); await wasm.default();
     const markdown = '> quote\n>\n> ```ts title="nested.ts"\n> const café = "😀";\n> /* multi\n> line */\n> ```\n\n- item\n\n  ```diff\n  -old\n  +new\n  ```';
-    const expected = document.createElement('div'); expected.innerHTML = wasm.renderHtml(markdown);
+    const expected = document.createElement('div'); expected.className = 'markit'; document.body.append(expected); expected.innerHTML = wasm.renderHtml(markdown);
     await window.renderer.render(markdown);
-    return JSON.stringify([...document.querySelectorAll('#preview .mk-codeblock')].map(s => s.innerHTML)) === JSON.stringify([...expected.querySelectorAll('.mk-codeblock')].map(s => s.innerHTML));
+    const headers = root => [...root.querySelectorAll('.mk-codeblock > header')].map(header => header.outerHTML);
+    const preview = document.querySelector('#preview');
+    return [preview, expected].map(root => ({ headers: headers(root), rows: paintedRows(root) }));
   });
-  expect(equal).toBe(true);
+  expect(actual.rows.length).toBeGreaterThan(5);
+  expect(actual).toEqual(wanted);
 });

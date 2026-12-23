@@ -2,6 +2,7 @@ import { unpackHighlight } from './highlight.js';
 import { GpuCodeRenderer } from './gpu-code.js';
 import { CodeView } from './code-view.js';
 import { morphChildren } from './dom-morph.js';
+import { GrowingBlock } from './growing-block.js';
 import { engineFor } from './engine.js';
 import { scheduleFrame } from './frame.js';
 import { GithubFeatures } from './github.js';
@@ -12,6 +13,10 @@ export { preloadMarkit, terminateMarkitWorkers } from './engine.js';
 export { LineHighlighter } from './line-highlighter.js';
 
 const SECTIONS = 'section[data-markit-code]';
+/** Renderers whose message finished, oldest first. The last few keep what a next edit builds on,
+ * as in a live preview; the others rest. */
+const finished = new Set();
+const WARM = 4;
 const within = (node, selector) => (node.matches(selector) ? [node] : node.querySelectorAll(selector));
 
 /** One in-flight render and one queued replacement keep typing ahead of parsing.
@@ -24,7 +29,7 @@ export class MarkitRenderer {
   #html = []; #dirty = Infinity;
   /** Finished jobs whose results wait for the next frame. */
   #ready = []; #cancelFrame;
-  #payloads = new WeakMap(); #views = new WeakMap();
+  #payloads = new WeakMap(); #views = new WeakMap(); #growing = new WeakMap();
   #urls = new Map(); #imageJobs = new Map(); #listeners;
   #gpu = new GpuCodeRenderer(); #github; #math;
   /** What of an open message is safe to show: unfinished markup at its end waits. */
@@ -102,6 +107,7 @@ export class MarkitRenderer {
   async #drain() {
     if (this.#running || !this.#queued) return;
     this.#running = true;
+    finished.delete(this);
     const job = this.#queued;
     this.#queued = undefined;
     // Later sources are compared with this one, the last requested.
@@ -128,12 +134,31 @@ export class MarkitRenderer {
     if (this.#destroyed) return;
     const ready = this.#ready;
     this.#ready = [];
-    if (this.#dirty !== Infinity) { const from = this.#dirty; this.#dirty = Infinity; this.#apply(from); }
+    const from = this.#dirty;
+    this.#dirty = Infinity;
+    if (from !== Infinity) this.#apply(from);
     const last = ready.at(-1);
     for (const entry of ready) {
       const { job, patch } = entry;
-      job.resolve({ ...patch, blocks: patch.blocks.map(block => block.html), superseded: entry !== last });
+      job.resolve({ ...patch, blocks: patch.blocks.map(block => block.html), superseded: entry !== last, changed_from: Math.min(from, this.#html.length) });
     }
+    if (last?.job.finalized && !this.#running && !this.#queued) this.#finish();
+  }
+  #finish() {
+    finished.add(this);
+    if (finished.size <= WARM) return;
+    const [oldest] = finished;
+    finished.delete(oldest);
+    oldest.#rest();
+  }
+  /** Lets go of everything only a next update needs: the stream in the engine, the markup and the
+   * colour ranges. What is drawn stays; another `render` sends the whole source again. */
+  #rest() {
+    this.#engine.free(this.#stream);
+    this.#sent = undefined;
+    for (const payload of this.#html) { payload.html = undefined; payload.codes = undefined; }
+    this.#html = [];
+    for (const section of this.#element.querySelectorAll(SECTIONS)) this.#views.get(section)?.rest();
   }
   async highlight(source, language, { grammar = false } = {}) {
     const result = await this.#rpc('highlight', { source, language, grammar });
@@ -143,6 +168,7 @@ export class MarkitRenderer {
    * place (the open block keeps its element); only missing ones are created. */
   #apply(from) {
     const root = this.#element, doc = root.ownerDocument, html = this.#html, added = [];
+    for (let at = from; at < html.length; at++) this.#math.drawn(html[at].html);
     let block = root.children[from], index = from;
     for (; index < html.length && block; index++) {
       const next = block.nextElementSibling;
@@ -178,14 +204,23 @@ export class MarkitRenderer {
       }
       return;
     }
-    const template = block.ownerDocument.createElement('template');
-    template.innerHTML = payload.html;
-    morphChildren(block, template.content, {
+    const hooks = {
       code: (live, wanted) => this.#keepCode(live, wanted, payload),
       added: node => added.push(node),
       removed: node => this.#release(node),
       kept: this.#hostAttributes,
-    });
+    };
+    let growing = this.#growing.get(block);
+    if (!growing) {
+      this.#growing.set(block, growing = new GrowingBlock(block));
+      if (previous?.html) growing.advance(previous.html);
+    }
+    if (!growing.update(payload.html, index => previous?.codes?.[index]?.source === payload.codes?.[index]?.source, hooks)) {
+      const template = block.ownerDocument.createElement('template');
+      template.innerHTML = payload.html;
+      morphChildren(block, template.content, hooks);
+    }
+    growing.advance(payload.html);
   }
   /** Keeps a live code section when its fence only grew. */
   #keepCode(live, wanted, payload) {
@@ -264,7 +299,7 @@ export class MarkitRenderer {
   }
   destroy() {
     if (this.#destroyed) return;
-    this.#destroyed = true; this.#listeners.abort();
+    this.#destroyed = true; this.#listeners.abort(); finished.delete(this);
     this.#engine.release(this, this.#stream);
     if (!this.#engine.shared) this.#engine.terminate();
     this.#cancelFrame?.(); this.#cancelFrame = undefined;

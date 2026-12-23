@@ -8,29 +8,37 @@ final class InlineTextBlockView: InlineBlockView, UITextViewDelegate {
     /// Quote bars; a GitHub alert's bar takes its accent instead of `quoteBar`.
     private var quotes: [(range: NSRange, depth: Int, color: UIColor?)] = []
     private var bars: [UIView] = []
-    private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+    private var tap: UITapGestureRecognizer?
 
     override init(host: any InlineBlockHost, document: MarkitDocument, plan: InlineBlockPlan) {
         text = InlineTextStack(wraps: true)
         super.init(host: host, document: document, plan: plan)
         text.view.delegate = self
         addSubview(text.view)
-        contentDidChange()
+        contentDidChange(from: 0)
     }
     required init?(coder: NSCoder) { fatalError("Created by MarkitInlineView") }
 
-    override func contentDidChange() {
-        let content = styler.attributed(document, range: plan.range)
-        text.view.attributedText = content
+    override func contentDidChange(from start: Int) {
+        let changed = NSRange(location: plan.range.location + start, length: max(0, plan.range.length - start))
+        text.replace(from: start, with: styler.attributed(document, range: changed))
+        let content = text.storage
         text.applyLinkStyle(theme)
         let selectable = host?.isTextSelectable ?? true
         // Selection also enables UITextView's own link taps; without it, a tap recognizer handles links.
-        text.view.isSelectable = selectable
-        if selectable { text.view.removeGestureRecognizer(tap) } else if tap.view == nil { text.view.addGestureRecognizer(tap) }
-        let alerts = document.spans.filter { $0.kind == "alert" }
+        text.view.allowsSelection = selectable
+        if selectable {
+            tap.map(text.view.removeGestureRecognizer)
+            tap = nil
+        } else if tap == nil {
+            let recognizer = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+            text.view.addGestureRecognizer(recognizer)
+            tap = recognizer
+        }
+        let alerts = document.spans.filter { $0.type == .alert }
         let palette = theme
         quotes = document.spans.compactMap { span in
-            guard span.kind == "quote" else { return nil }
+            guard span.type == .quote else { return nil }
             let clipped = NSIntersectionRange(span.range, plan.range)
             guard clipped.length > 0 else { return nil }
             let alert = alerts.first { $0.start == span.start && $0.end == span.end }?.alert
@@ -38,11 +46,11 @@ final class InlineTextBlockView: InlineBlockView, UITextViewDelegate {
                     color: alert.flatMap { palette.alertColor(for: $0) })
         }
         text.view.accessibilityValue = spokenText(content)
-        super.contentDidChange()
+        super.contentDidChange(from: start)
     }
 
     override func measure(width: CGFloat) -> CGFloat {
-        text.view.sizeThatFits(CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)).height
+        text.size(width: width).height
     }
 
     override func layoutSubviews() {
@@ -52,7 +60,7 @@ final class InlineTextBlockView: InlineBlockView, UITextViewDelegate {
     }
 
     private func layoutQuoteBars() {
-        if !quotes.isEmpty { text.layout.ensureLayout(for: text.container) }
+        if !quotes.isEmpty { text.ensureLayout() }
         var used = 0
         for quote in quotes {
             guard let rect = text.rect(for: quote.range) else { continue }
@@ -94,7 +102,7 @@ final class InlineTextBlockView: InlineBlockView, UITextViewDelegate {
     func rect(forDocumentRange range: NSRange) -> CGRect? {
         let clipped = NSIntersectionRange(range, plan.range)
         guard clipped.length > 0 else { return nil }
-        text.layout.ensureLayout(for: text.container)
+        text.ensureLayout()
         return text.rect(for: NSRange(location: clipped.location - plan.range.location, length: clipped.length))
             .map { text.view.convert($0, to: self) }
     }

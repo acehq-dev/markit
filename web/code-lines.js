@@ -2,14 +2,26 @@ import { color } from './highlight.js';
 
 const KINDS = ['context', 'addition', 'deletion', 'hunk', 'meta'];
 const WRAPPERS = ['span', 'ins', 'del', 'span', 'span'];
+/** The light colour of plain code. Rows carry it (style.css), so plain runs are bare text. */
+const PLAIN = 0x24292f;
+
+/** Last index of the ascending `starts` that is at or before `at`. */
+function lineAt(starts, at) {
+  let lo = 0, hi = starts.length;
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (starts[mid] <= at) lo = mid + 1; else hi = mid; }
+  return lo - 1;
+}
 
 // Keep ranges packed. Only the visible window becomes DOM nodes. Line starts
 // are UTF-16 offsets, just like the packed run endpoints from Rust. `diff` is
 // the packed rows from Rust (`[additions, deletions, kind, old+1, new+1, ...]`)
 // for a diff fence; it decides each row's tint, <ins>/<del> and line numbers.
-export function codeLines(source, words, diff = null, doc = globalThis.document) {
-  const starts = [0];
-  for (let at = source.indexOf('\n'); at !== -1; at = source.indexOf('\n', at + 1)) starts.push(at + 1);
+// `previous` is an earlier result: text that extends it is only read from there.
+export function codeLines(source, words, diff = null, doc = globalThis.document, previous = null) {
+  const grown = previous !== null && source.startsWith(previous.source);
+  const starts = grown ? previous.starts.slice() : [0];
+  const known = starts.length - 1;
+  for (let at = source.indexOf('\n', grown ? previous.source.length : 0); at !== -1; at = source.indexOf('\n', at + 1)) starts.push(at + 1);
   const firstRun = 3 + words[2];
   const count = (words.length - firstRun) / 3;
   const diffRows = diff ? (diff.length - 2) / 3 : 0;
@@ -18,8 +30,18 @@ export function codeLines(source, words, diff = null, doc = globalThis.document)
     while (lo < hi) { const mid = (lo + hi) >>> 1; if (words[firstRun + mid * 3] <= from) lo = mid + 1; else hi = mid; }
     return lo;
   };
+  const endOf = index => starts[index + 1] ?? source.length;
+  /** Calls `each(text, light, dark)` for the runs of one line. */
+  const runs = (index, each) => {
+    const end = endOf(index);
+    let at = starts[index];
+    for (let run = runAt(at); run < count && at < end; run++) {
+      const offset = firstRun + run * 3, to = Math.min(end, words[offset]);
+      each(source.slice(at, to), words[offset + 1], words[offset + 2]);
+      at = to;
+    }
+  };
   const row = index => {
-    const from = starts[index], end = starts[index + 1] ?? source.length;
     const line = doc.createElement('span');
     let parent = line;
     if (!diff) { line.className = 'mk-line'; line.dataset.line = index + 1; }
@@ -31,53 +53,54 @@ export function codeLines(source, words, diff = null, doc = globalThis.document)
       if (next) parent.dataset.new = next - 1;
       line.append(parent);
     } else line.className = 'mk-line mk-diff-context';
-    let at = from;
-    for (let run = runAt(from); run < count && at < end; run++) {
-      const offset = firstRun + run * 3;
-      const to = Math.min(end, words[offset]);
+    runs(index, (text, light) => {
+      if (light === PLAIN) { parent.append(text); return; }
       const span = doc.createElement('span');
-      span.setAttribute('style', `--mk-light:${color(words[offset + 1])};--mk-dark:${color(words[offset + 2])}`);
-      span.textContent = source.slice(at, to); parent.append(span); at = to;
-    }
+      span.className = `mk-c-${color(light).slice(1)}`;
+      span.textContent = text; parent.append(span);
+    });
     return line;
   };
-  let width = 0;
-  for (let i = 0; i < starts.length; i++) width = Math.max(width, (starts[i + 1] ?? source.length) - starts[i]);
+  let width = grown ? previous.width : 0;
+  for (let i = grown ? known : 0; i < starts.length; i++) width = Math.max(width, endOf(i) - starts[i]);
   const ends = source === '' || source.endsWith('\n');
   return {
     length: starts.length,
     /** Lines with text, not counting the empty one after a final newline. */
     lines: starts.length - (ends ? 1 : 0),
-    width, row, slice: (from, to) => Array.from({ length: to - from }, (_, i) => row(from + i)),
-    source, words, starts, firstRun, count, runAt, diff, diffRows,
+    width, row, runs, slice: (from, to) => Array.from({ length: to - from }, (_, i) => row(from + i)),
+    source, words, starts, firstRun, count, diff, diffRows,
   };
 }
 
-function sameDiffRow(a, b, index) {
-  if (!a.diff !== !b.diff) return false;
-  if (!a.diff) return true;
-  if ((index < a.diffRows) !== (index < b.diffRows)) return false;
-  if (index >= a.diffRows) return true;
-  const at = 2 + index * 3;
-  return a.diff[at] === b.diff[at] && a.diff[at + 1] === b.diff[at + 1] && a.diff[at + 2] === b.diff[at + 2];
+/** Offset of the first character whose text or colour differs. */
+function firstChange(a, b) {
+  let at = 0;
+  for (let ra = 0, rb = 0; ra < a.count && rb < b.count;) {
+    const oa = a.firstRun + ra * 3, ob = b.firstRun + rb * 3;
+    if (a.words[oa + 1] !== b.words[ob + 1] || a.words[oa + 2] !== b.words[ob + 2]) break;
+    const ea = a.words[oa], eb = b.words[ob];
+    at = Math.min(ea, eb);
+    if (ea === at) ra++;
+    if (eb === at) rb++;
+  }
+  if (b.source.startsWith(a.source)) return Math.min(at, a.source.length);
+  let same = 0;
+  while (same < at && a.source.charCodeAt(same) === b.source.charCodeAt(same)) same++;
+  return same;
 }
 
 /** First line whose text, colors or diff row differ between two `codeLines` results. */
 export function firstChangedLine(a, b) {
-  const lines = Math.min(a.length, b.length);
-  for (let index = 0; index < lines; index++) {
-    const from = a.starts[index], end = a.starts[index + 1] ?? a.source.length;
-    if (from !== b.starts[index] || end !== (b.starts[index + 1] ?? b.source.length)) return index;
-    if (a.source.slice(from, end) !== b.source.slice(from, end)) return index;
-    if (!sameDiffRow(a, b, index)) return index;
-    let ra = a.runAt(from), rb = b.runAt(from), at = from;
-    while (at < end) {
-      if (ra >= a.count || rb >= b.count) return index;
-      const oa = a.firstRun + ra * 3, ob = b.firstRun + rb * 3;
-      const ta = Math.min(end, a.words[oa]), tb = Math.min(end, b.words[ob]);
-      if (ta !== tb || a.words[oa + 1] !== b.words[ob + 1] || a.words[oa + 2] !== b.words[ob + 2]) return index;
-      at = ta; ra++; rb++;
-    }
+  if (!a.diff !== !b.diff) return 0;
+  const change = firstChange(a, b);
+  const line = change === a.source.length && change === b.source.length ? b.length : Math.min(lineAt(b.starts, change), a.length);
+  if (!a.diff) return line;
+  for (let index = 0; index < line; index++) {
+    if ((index < a.diffRows) !== (index < b.diffRows)) return index;
+    if (index >= a.diffRows) return line;
+    const at = 2 + index * 3;
+    if (a.diff[at] !== b.diff[at] || a.diff[at + 1] !== b.diff[at + 1] || a.diff[at + 2] !== b.diff[at + 2]) return index;
   }
-  return lines;
+  return line;
 }

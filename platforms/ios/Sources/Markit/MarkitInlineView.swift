@@ -297,7 +297,7 @@ extension MarkitInlineView {
     /// Brings a footnote's note into view in the enclosing scroll view and reads it out.
     func showFootnote(label: String) {
         for block in blocks {
-            guard let note = block.document.spans.first(where: { $0.kind == "footnote_definition" && $0.label == label }) else { continue }
+            guard let note = block.document.spans.first(where: { $0.type == .footnoteDefinition && $0.label == label }) else { continue }
             guard NSIntersectionRange(note.range, block.plan.range).length > 0 else { continue }
             let local = (block as? InlineTextBlockView)?.rect(forDocumentRange: note.range) ?? block.bounds
             var ancestor = superview

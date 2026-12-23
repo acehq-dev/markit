@@ -69,8 +69,9 @@ import UIKit
     }
     public func setDocument(_ document: MarkitDocument) { generation += 1; previous = nil; dirty = 0; display([document], changedFrom: 0) }
     private func display(_ documents: [MarkitDocument], changedFrom: Int) {
-        let first = rows.firstIndex { $0.docIndex >= changedFrom } ?? rows.count
+        var first = rows.firstIndex { $0.docIndex >= changedFrom } ?? rows.count
         let oldCount = rows.count
+        let replaced = Array(rows[first...])
         rows.removeSubrange(first..<rows.count)
         let appended = documents.enumerated().filter { $0.offset >= changedFrom }.flatMap { index, document in document.blocks.flatMap { block -> [Row] in
             guard block.kind == "text" && block.end - block.start > 3000 else { return [Row(docIndex: index, document: document, range: block.range, kind: block.kind)] }
@@ -89,6 +90,12 @@ import UIKit
             return pieces
         } }
         rows.append(contentsOf: appended)
+        // Rows at the start of the changed part that look the same keep their cells.
+        for (old, new) in zip(replaced, appended) {
+            guard old.docIndex == new.docIndex, old.kind == new.kind,
+                  BlockChange.start(from: old.document, old.range, to: new.document, new.range) == nil else { break }
+            first += 1
+        }
         table.performBatchUpdates {
             if oldCount > first { table.deleteRows(at: (first..<oldCount).map { IndexPath(row: $0, section: 0) }, with: .none) }
             if rows.count > first { table.insertRows(at: (first..<rows.count).map { IndexPath(row: $0, section: 0) }, with: .none) }
@@ -102,19 +109,19 @@ import UIKit
         cell.selectionStyle = .none; cell.backgroundColor = .clear
         cell.contentView.subviews.forEach { $0.removeFromSuperview() }
         let row = rows[indexPath.row]
-        let inset = row.kind == "code" || row.kind == "table" ? CGFloat(row.document.spans.filter { ($0.kind == "list_item" || $0.kind == "quote") && $0.start <= row.range.location && $0.end >= NSMaxRange(row.range) }.map { $0.depth ?? 1 }.max() ?? 0) * 16 : 0
+        let inset = row.kind == "code" || row.kind == "table" ? CGFloat(row.document.spans.filter { ($0.type == .listItem || $0.type == .quote) && $0.start <= row.range.location && $0.end >= NSMaxRange(row.range) }.map { $0.depth ?? 1 }.max() ?? 0) * 16 : 0
         let stack = UIStackView(); stack.axis = .vertical; stack.spacing = 10
         if row.kind == "code" || row.kind == "table" {
             stack.addArrangedSubview(MarkitRowsPane(document: row.document, range: row.range, kind: row.kind, availableWidth: max(200, tableView.bounds.width - 24 - inset), theme: theme))
         } else {
-            let text = CopyTextView(); text.isEditable = false; text.isScrollEnabled = false; text.delegate = self
+            let text = CopyTextView(); text.allowsSelection = true; text.isScrollEnabled = false; text.delegate = self
             text.backgroundColor = .clear; text.textContainerInset = .zero; text.textContainer.lineFragmentPadding = 0
             text.adjustsFontForContentSizeCategory = true
             var styler = MarkitStyler(theme: theme, traits: traitCollection)
             styler.tasksEnabled = onTask != nil
             text.attributedText = styler.attributed(row.document, range: row.range)
             stack.addArrangedSubview(text)
-            for span in row.document.spans where span.kind == "image" && NSIntersectionRange(span.range, row.range).length > 0 {
+            for span in row.document.spans where span.type == .image && NSIntersectionRange(span.range, row.range).length > 0 {
                 if let url = span.url, let image = resolveImage?(url) {
                     let imageView = UIImageView(image: image); imageView.contentMode = .scaleAspectFit; imageView.clipsToBounds = true
                     imageView.accessibilityLabel = (row.document.text as NSString).substring(with: span.range); imageView.isAccessibilityElement = true

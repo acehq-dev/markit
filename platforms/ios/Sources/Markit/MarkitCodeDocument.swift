@@ -19,4 +19,13 @@ extension Markit {
         guard buffer.status == 0, let pointer = buffer.data else { throw MarkitError.renderFailed(status: buffer.status) }
         return try NativePatchReader.document(UnsafeRawBufferPointer(start: pointer, count: buffer.len))
     }
+
+    /// Parses Markdown through the binary transport: no JSON, and math images stay bytes.
+    static func binaryDocument(_ source: [UInt8], flavor: MarkitFlavor) throws -> MarkitDocument {
+        guard source.count <= 16 * 1024 * 1024 else { throw MarkitError.documentTooLarge }
+        let buffer = source.withUnsafeBufferPointer { markit_render_binary_flavor($0.baseAddress, $0.count, flavor.rawValue) }
+        defer { markit_buffer_free(buffer) }
+        guard buffer.status == 0, let pointer = buffer.data else { throw MarkitError.renderFailed(status: buffer.status) }
+        return try NativePatchReader.document(UnsafeRawBufferPointer(start: pointer, count: buffer.len))
+    }
 }

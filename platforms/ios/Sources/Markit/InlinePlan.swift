@@ -36,14 +36,14 @@ enum InlinePlanner {
     static func plan(_ document: MarkitDocument, index: Int) -> [InlineBlockPlan] {
         let text = document.text as NSString
         let whole = NSRange(location: 0, length: text.length)
-        let images = document.spans.filter { $0.kind == "image" && $0.url != nil && $0.end >= $0.start }
+        let images = document.spans.filter { $0.type == .image && $0.url != nil && $0.end >= $0.start }
         var result: [InlineBlockPlan] = []
         for block in document.blocks where block.end >= block.start {
             let clipped = NSIntersectionRange(block.range, whole)
             let range = trimmingNewlines(clipped, in: text)
             switch block.kind {
             case "code":
-                let diagram = document.spans.first { $0.kind == "diagram" && $0.start <= range.location && $0.end >= NSMaxRange(range) }
+                let diagram = document.spans.first { $0.type == .diagram && $0.start <= range.location && $0.end >= NSMaxRange(range) }
                 let kind = diagram.map { InlineBlockPlan.Kind.diagram(language: $0.language ?? "", source: $0.source ?? "") } ?? .code
                 result.append(InlineBlockPlan(document: index, range: range, kind: kind, depth: depth(of: range, in: document), continuation: false))
             case "table":
@@ -98,7 +98,7 @@ enum InlinePlanner {
     /// Deepest list item or quote fully containing `range`.
     static func depth(of range: NSRange, in document: MarkitDocument) -> Int {
         document.spans
-            .filter { ($0.kind == "list_item" || $0.kind == "quote") && $0.start <= range.location && $0.end >= NSMaxRange(range) }
+            .filter { ($0.type == .listItem || $0.type == .quote) && $0.start <= range.location && $0.end >= NSMaxRange(range) }
             .map { $0.depth ?? 1 }
             .max() ?? 0
     }

@@ -20,8 +20,10 @@ const DIAGRAM = ['class', 'data-markit-diagram', 'data-markit-diagram-source'];
  * releases what removed nodes own. `hooks.kept` names attributes the host sets
  * on drawn elements: an element updated in place keeps them.
  */
-export function morphChildren(parent, next, hooks) {
-  let live = parent.firstChild, wanted = next.firstChild;
+export function morphChildren(parent, next, hooks) { morphFrom(parent, parent.firstChild, next.firstChild, hooks); }
+
+/** The same for the children of `parent` from `live` on, which become `wanted` and its next siblings. */
+export function morphFrom(parent, live, wanted, hooks) {
   while (wanted) {
     const following = wanted.nextSibling;
     if (live && morphNode(live, wanted, hooks)) live = live.nextSibling;
@@ -62,6 +64,7 @@ function morphNode(live, wanted, hooks) {
 }
 
 function syncAttributes(live, wanted, kept) {
+  if (!wanted.hasAttributes() && !live.hasAttributes()) return;
   for (const { name, value } of wanted.attributes) if (live.getAttribute(name) !== value) live.setAttribute(name, value);
   if (live.attributes.length === wanted.attributes.length) return;
   for (const name of live.getAttributeNames()) if (!wanted.hasAttribute(name) && !kept?.has(name)) live.removeAttribute(name);
