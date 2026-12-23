@@ -20,13 +20,9 @@ struct Vertex { @builtin(position) position: vec4f, @location(0) uv: vec2f, @loc
   return vec4f(v.color * alpha, alpha);
 }`;
 const palette = new Map();
-function rgb(hex) {
-  if (!palette.has(hex)) {
-    if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new Error('Unsupported syntax palette');
-    const n = Number.parseInt(hex.slice(1),16);
-    palette.set(hex, [(n >>> 16) / 255, ((n >>> 8) & 255) / 255, (n & 255) / 255]);
-  }
-  return palette.get(hex);
+function rgb(n) {
+  if (!palette.has(n)) palette.set(n, [(n >>> 16) / 255, ((n >>> 8) & 255) / 255, (n & 255) / 255]);
+  return palette.get(n);
 }
 
 export class GpuCodeRenderer {
@@ -59,16 +55,16 @@ export class GpuCodeRenderer {
     })().catch(() => null);
     return this.#ready;
   }
-  async attach(pre, rows, setRows, onDisposed = () => {}) {
+  async attach(pre, lines, setRows, onDisposed = () => {}) {
     // Complex shaping, RTL, Unicode, and diff backgrounds use the DOM path.
     // Their exact text, selection, and colors must survive on every backend.
     const bounds = pre.getBoundingClientRect();
     if (document.hidden || !bounds.width || bounds.bottom < 0 || bounds.top > innerHeight) return null;
-    if (rows.some(row => /[^\t\n\r\x20-\x7e]/.test(row.textContent)) || pre.querySelector('[class*="mk-diff-"]')) return null;
+    if (/[^\t\n\r\x20-\x7e]/.test(lines.source) || lines.diff) return null;
     const state = await this.#device();
     if (!state || this.#disposed || !pre.isConnected || this.#views.size >= 4) return null;
     try {
-      const view = new GpuCodeView(state, pre, rows, setRows, view => { this.#views.delete(view); onDisposed(); });
+      const view = new GpuCodeView(state, pre, lines, setRows, view => { this.#views.delete(view); onDisposed(); });
       this.#views.add(view); return view;
     } catch { return null; }
   }
@@ -87,10 +83,13 @@ class GpuCodeView {
   #frame = 0; #visible = false; #disposed = false; #lines; #padding; #gutter; #plainRows; #activated = false; #font;
   get disposed() { return this.#disposed; }
   constructor(state, pre, rows, setRows, onDestroy) {
+    // `rows` are the packed lines behind the viewport, which has the ones in view mounted.
     this.#state = state; this.#pre = pre; this.#rows = rows; this.#setRows = setRows; this.#onDestroy = onDestroy;
     try {
-    const code = pre.querySelector('code');
-    const style = getComputedStyle(code), rowStyle = getComputedStyle(rows[0]);
+    const code = pre.querySelector('code'), mounted = [...code.querySelectorAll('.mk-line')];
+    const first = mounted.find(row => /\S/.test(row.textContent));
+    if (!first) throw new Error('Code viewport must be mounted');
+    const style = getComputedStyle(code), rowStyle = getComputedStyle(first);
     const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     this.#font = font;
     const lineHeight = Number.parseFloat(rowStyle.height);
@@ -117,14 +116,15 @@ class GpuCodeView {
       atlas = {texture,cell,size:[bitmap.width,bitmap.height],advance,dpr,key,refs:0}; state.atlases.set(key,atlas);
     }
     atlas.refs++; this.#atlas = atlas;
-    // Read token colors once. Text nodes remain owned by the retained DOM rows.
-    this.#lines = rows.map(row => [...row.querySelectorAll('span[style]')].map(span => ({
-      text:span.textContent.replace(/[\r\n]/g,''), light:rgb(span.style.getPropertyValue('--mk-light').trim()), dark:rgb(span.style.getPropertyValue('--mk-dark').trim())
-    })));
+    this.#lines = Array.from({ length: rows.length }, (_, index) => {
+      const tokens = [];
+      rows.runs(index, (text, light, dark) => tokens.push({ text: text.replace(/[\r\n]/g,''), light: rgb(light), dark: rgb(dark) }));
+      return tokens;
+    });
     this.#padding = Number.parseFloat(getComputedStyle(pre).paddingTop) || 0;
-    const first = rows.find(row => row.firstElementChild?.textContent);
-    if (!first?.firstElementChild?.isConnected) throw new Error('Code viewport must be mounted');
-    this.#gutter = first.firstElementChild.getBoundingClientRect().left - code.getBoundingClientRect().left;
+    const start = document.createRange();
+    start.selectNodeContents(document.createTreeWalker(first, NodeFilter.SHOW_TEXT).nextNode());
+    this.#gutter = start.getBoundingClientRect().left - code.getBoundingClientRect().left;
     const device = state.device;
     this.#vertices = device.createBuffer({size:this.#capacity*STRIDE*4,usage:GPUBufferUsage.VERTEX|GPUBufferUsage.COPY_DST});
     this.#uniform = device.createBuffer({size:48,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
@@ -138,7 +138,12 @@ class GpuCodeView {
     this.#context.configure({device,format:state.format,alphaMode:'premultiplied'});
     this.#host = document.createElement('div'); this.#host.className = 'mk-gpu-host';
     pre.replaceWith(this.#host); this.#host.append(this.#canvas,pre);
-    this.#plainRows = rows.map(row => { const plain = row.cloneNode(false); plain.textContent = row.textContent; return plain; });
+    this.#plainRows = this.#lines.map((tokens, index) => {
+      const plain = document.createElement('span');
+      plain.className = 'mk-line'; plain.dataset.line = index + 1;
+      plain.textContent = rows.source.slice(rows.starts[index], rows.starts[index + 1]);
+      return plain;
+    });
     pre.dataset.gpuFrames = '0';
     const signal = this.#abort.signal;
     pre.addEventListener('scroll', () => this.invalidate(), {passive:true,signal});
@@ -221,6 +226,6 @@ class GpuCodeView {
     if(this.#atlas && --this.#atlas.refs === 0) {this.#atlas.texture.destroy();this.#state.atlases.delete(this.#atlas.key);}
     this.#pre.classList.remove('mk-gpu-active'); this.#pre.dataset.markitBackend='dom'; this.#setRows(this.#rows);
     this.#host?.replaceWith(this.#pre); this.#onDestroy(this);
-    this.#rows=[]; this.#lines=[]; this.#plainRows=[]; this.#data=new Float32Array(0); this.#resident=undefined;
+    this.#rows=undefined; this.#lines=[]; this.#plainRows=[]; this.#data=new Float32Array(0); this.#resident=undefined;
   }
 }

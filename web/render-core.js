@@ -20,10 +20,10 @@ export function decodeWebPatch(bytes) {
     return value;
   };
   const words = () => {
-    const count = u32();
-    const out = new Uint32Array(count);
-    for (let word = 0; word < count; word++) out[word] = u32();
-    return out;
+    const count = u32(), from = cursor;
+    cursor += count * 4;
+    // Little-endian, as Wasm and every browser are; `slice` copies to an aligned start.
+    return new Uint32Array(bytes.slice(from, cursor).buffer);
   };
   if (decoder.decode(bytes.subarray(0, 4)) !== 'MKWP') throw new Error('Bad web patch');
   cursor = 4;

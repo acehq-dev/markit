@@ -64,7 +64,9 @@ export interface MarkitOptions {
   onTask?: (task: MarkitTask) => void;
   onError?: (error: Error) => void;
 }
-export interface RenderPatch { replace_from: number; blocks: string[]; finalized: boolean; source_bytes: number; parsed_bytes: number; superseded: boolean }
+/** `changed_from` is the index of the first top-level block (child of the element) this frame may
+ * have changed; blocks before it are as they were. */
+export interface RenderPatch { changed_from: number; replace_from: number; blocks: string[]; finalized: boolean; source_bytes: number; parsed_bytes: number; superseded: boolean }
 export class MarkitRenderer {
   constructor(element: HTMLElement, options?: MarkitOptions);
   /** Resolves once this source is on the page, or with `superseded: true` when newer

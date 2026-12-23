@@ -47,10 +47,12 @@ class WorkerEngine {
       this.#worker.postMessage({ id, type, ...fields });
     });
   }
+  /** Frees a stream in the worker; a later request with the whole source starts it over. */
+  free(stream) { this.#worker?.postMessage({ type: 'release', stream }); }
   /** Rejects the owner's requests and frees its stream in the worker. */
   release(owner, stream) {
     this.#jobs.rejectOwner(owner, new Error('Renderer disposed'));
-    if (this.#worker && stream !== undefined) this.#worker.postMessage({ type: 'release', stream });
+    this.free(stream);
   }
   terminate() {
     this.#worker?.terminate(); this.#worker = undefined;
@@ -103,9 +105,10 @@ class InlineEngine {
       }, error => this.#jobs.take(id)?.reject(error));
     });
   }
+  free(stream) { this.#queue = this.#queue.then(() => this.#core).then(core => core?.handle({ type: 'release', stream })).catch(() => {}); }
   release(owner, stream) {
     this.#jobs.rejectOwner(owner, new Error('Renderer disposed'));
-    if (stream !== undefined) this.#queue = this.#queue.then(() => this.#core).then(core => core?.handle({ type: 'release', stream }), () => {});
+    this.free(stream);
   }
   terminate() { this.#jobs.rejectAll(new Error('Markdown engine terminated')); }
 }

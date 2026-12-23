@@ -173,3 +173,17 @@ test('a selection made between two streamed updates is marked', async ({ page })
   });
   await expect(page.locator('#preview .mk-math').first()).toHaveAttribute('data-selected', '');
 });
+
+test('only answers with an inline formula carry the rules that look for one', async ({ page }) => {
+  const marked = await page.evaluate(async () => {
+    const { MarkitRenderer } = await import('/index.js');
+    const seen = [];
+    for (const text of ['Plain **text**.', '$$x^2$$', 'Inline \\(x^2\\) here.']) {
+      const element = document.createElement('div'); document.body.append(element);
+      await new MarkitRenderer(element).render(text);
+      seen.push(element.classList.contains('mk-highlights'));
+    }
+    return seen;
+  });
+  expect(marked).toEqual([false, false, true]);
+});

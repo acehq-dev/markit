@@ -6,7 +6,7 @@ test('Wasm worker renders code, math, tables, tasks, and reference actions', asy
   await expect(page.locator('#preview .mk-math')).toHaveCount(2);
   await expect(page.locator('#preview table')).toHaveCount(1);
   await expect(page.locator('#preview input[type=checkbox]')).toHaveCount(3);
-  await expect(page.locator('#preview [style*="--mk-dark"]')).not.toHaveCount(0);
+  await expect(page.locator('#preview .mk-line [class^="mk-c-"]')).not.toHaveCount(0);
   await page.locator('[data-markit-reference="src/hello.ts:12"]').press('Enter');
   await expect(page.locator('#status')).toContainText('file: src/hello.ts:12');
 });
@@ -139,7 +139,7 @@ test('unavailable WebGPU keeps source, syntax colors, and copying on the text ba
   });
   const pre=page.locator('pre');await expect(pre).toHaveAttribute('data-markit-backend','dom');
   await expect(page.locator('.mk-gpu-canvas')).toHaveCount(0);
-  expect(await pre.locator('span[style*="--mk-light"]').count()).toBeGreaterThan(20);
+  expect(await pre.locator('[class^="mk-c-"]').count()).toBeGreaterThan(20);
   await pre.evaluate(element=>{element.scrollTop=element.scrollHeight;});
   await expect(pre).toContainText('value_499');
 });

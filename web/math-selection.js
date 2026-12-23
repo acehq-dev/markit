@@ -17,11 +17,10 @@ const MATH = '.mk-math';
 const documents = new WeakMap();
 
 export class MathSelection {
-  #root; #marked = new Set(); #shared;
+  #root; #marked = new Set(); #shared; #inline = false;
   constructor(root, signal) {
     this.#root = root;
     const doc = root.ownerDocument, view = doc.defaultView;
-    if (view?.CSS?.highlights && view.Highlight) root.classList.add('mk-highlights');
     root.addEventListener('dblclick', event => {
       const formula = event.target.closest?.(MATH);
       if (!formula || !root.contains(formula)) return;
@@ -35,7 +34,13 @@ export class MathSelection {
     if (!shared) {
       const members = new Set();
       // `selected` starts unknown (true), so the first refresh reads the real selection.
-      const changed = () => { mirror(doc, selectedRanges(doc, shared)); for (const member of members) member.refresh(); };
+      const changed = () => {
+        const selected = shared.selected, ranges = selectedRanges(doc, shared);
+        // A moving caret selects nothing and changes nothing.
+        if (!ranges.length && !selected) return;
+        mirror(doc, ranges);
+        for (const member of members) member.mark(ranges);
+      };
       shared = { members, changed, selected: true };
       doc.addEventListener('selectionchange', changed);
       documents.set(doc, shared);
@@ -50,10 +55,22 @@ export class MathSelection {
       view?.CSS?.highlights?.delete(HIGHLIGHT);
     }, { once: true });
   }
+  /** Turns on the selection rules for lines with inline formulas. They cost every element of the
+   * answer a look for a formula around it, so only answers that have one carry them. */
+  drawn(html) {
+    const view = this.#root.ownerDocument.defaultView;
+    if (!this.#inline && html.includes('class="mk-math"') && view?.CSS?.highlights && view.Highlight) {
+      this.#inline = true; this.#root.classList.add('mk-highlights');
+    }
+  }
   /** Marks the formulas the selection touches. Rendering replaces marked nodes, so it calls this again. */
   refresh() {
     if (!this.#shared.selected && !this.#marked.size) return;
-    const ranges = selectedRanges(this.#root.ownerDocument, this.#shared).filter(range => range.intersectsNode(this.#root));
+    this.mark(selectedRanges(this.#root.ownerDocument, this.#shared));
+  }
+  /** Marks the formulas that `selected`, the document's selected ranges, touch. */
+  mark(selected) {
+    const ranges = selected.filter(range => range.intersectsNode(this.#root));
     if (!ranges.length && !this.#marked.size) return;
     const next = new Set();
     if (ranges.length) {
