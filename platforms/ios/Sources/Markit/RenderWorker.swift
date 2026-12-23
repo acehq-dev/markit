@@ -12,13 +12,14 @@ final class RenderWorker: @unchecked Sendable {
     private var running = false
     /// The dialect of every render. Changing it starts the stream over.
     let flavor: MarkitFlavor
-    private var stream: MarkitStream
+    /// Freed when a render is final: most answers never change again, and one
+    /// that does is parsed again from the start.
+    private var stream: MarkitStream?
     private var previous = ""
     private var documents: [MarkitDocument] = []
 
     init(flavor: MarkitFlavor = .standard) {
         self.flavor = flavor
-        stream = MarkitStream(flavor: flavor)
     }
 
     func submit(_ source: String, finalized: Bool, completion: @escaping @Sendable (Result<Output, Error>) -> Void) {
@@ -58,17 +59,37 @@ final class RenderWorker: @unchecked Sendable {
 
     private func process(_ source: String, finalized: Bool) -> Result<Output, Error> {
         do {
-            if !source.hasPrefix(previous) { stream = MarkitStream(flavor: flavor); previous = ""; documents = [] }
+            // Compared by bytes: `hasPrefix` accepts equivalent spellings of a character, which the stream has not read.
+            if stream == nil || !source.utf8.starts(withBytesOf: previous) { startOver() }
+            let stream = self.stream ?? MarkitStream(flavor: flavor)
             // UTF-8 prefix removal preserves Unicode scalar boundaries.
             let delta = String(decoding: source.utf8.dropFirst(previous.utf8.count), as: UTF8.self)
             let patch = try stream.append(delta, finalized: finalized)
             documents.removeSubrange(patch.replace_from..<documents.count)
             documents.append(contentsOf: patch.blocks.map(\.document))
             previous = source
-            return .success(Output(documents: documents, changedFrom: patch.replace_from))
+            let output = Output(documents: documents, changedFrom: patch.replace_from)
+            self.stream = stream
+            if finalized { startOver() }
+            return .success(output)
         } catch {
-            stream = MarkitStream(flavor: flavor); previous = ""; documents = []
+            startOver()
             return .failure(error)
         }
+    }
+
+    private func startOver() { stream = nil; previous = ""; documents = [] }
+}
+
+private extension String.UTF8View {
+    func starts(withBytesOf prefix: String) -> Bool {
+        let same: Bool?? = withContiguousStorageIfAvailable { bytes in
+            prefix.utf8.withContiguousStorageIfAvailable { prefix in
+                guard prefix.count <= bytes.count else { return false }
+                guard let start = prefix.baseAddress, let whole = bytes.baseAddress else { return prefix.isEmpty }
+                return memcmp(start, whole, prefix.count) == 0
+            }
+        }
+        return (same ?? nil) ?? starts(with: prefix.utf8)
     }
 }

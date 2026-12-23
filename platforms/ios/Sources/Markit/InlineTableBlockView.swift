@@ -4,11 +4,14 @@ import UIKit
 /// A table as a grid of labels that scrolls sideways when wider than the row.
 /// Columns size to their content up to the theme's maximum, then wrap.
 final class InlineTableBlockView: InlineBlockView {
-    private struct Cell { let range: NSRange; let row: Int; let column: Int; let header: Bool; let alignment: NSTextAlignment }
+    private struct Cell { let range: NSRange; let row: Int; let column: Int; let header: Bool; let alignment: NSTextAlignment; let from: Int; let to: Int }
     private let scroller = UIScrollView()
     private let grid = UIView()
     private var labels: [UILabel] = []
     private var cells: [Cell] = []
+    /// Size of each cell's text at its natural width. No column is ever narrower
+    /// than its widest cell, so this is also its size in the grid.
+    private var sizes: [CGSize] = []
     private var rules: [UIView] = []
     private var headerBackgrounds: [UIView] = []
     private var columnWidths: [CGFloat] = []
@@ -25,41 +28,43 @@ final class InlineTableBlockView: InlineBlockView {
         scroller.addSubview(grid)
         addSubview(scroller)
         accessibilityIdentifier = "markit-table"
-        contentDidChange()
+        contentDidChange(from: 0)
     }
     required init?(coder: NSCoder) { fatalError("Created by MarkitInlineView") }
 
-    override func contentDidChange() {
+    override func contentDidChange(from start: Int) {
         let range = plan.range
+        // Cells that end before the change keep their text and size.
+        let kept = start == 0 ? 0 : cells.prefix { $0.to < start }.count
         cells = document.spans.compactMap { span in
-            guard span.kind == "table_cell", span.start >= range.location, span.end <= NSMaxRange(range), span.end >= span.start else { return nil }
+            guard span.type == .tableCell, span.start >= range.location, span.end <= NSMaxRange(range), span.end >= span.start else { return nil }
             return Cell(range: span.range, row: span.row ?? 0, column: max(0, span.column ?? 0), header: span.header ?? false,
-                        alignment: span.alignment == "right" ? .right : span.alignment == "center" ? .center : .natural)
+                        alignment: span.alignment == "right" ? .right : span.alignment == "center" ? .center : .natural,
+                        from: span.start - range.location, to: span.end - range.location)
         }
         if cells.isEmpty {
             // Rows not yet parsed (or a table this build cannot read): show the text.
-            cells = [Cell(range: range, row: 0, column: 0, header: false, alignment: .natural)]
+            cells = [Cell(range: range, row: 0, column: 0, header: false, alignment: .natural, from: 0, to: range.length)]
         }
-        let styler = self.styler, theme = self.theme
+        let theme = self.theme
         let rowIndex = Dictionary(uniqueKeysWithValues: Set(cells.map(\.row)).sorted().enumerated().map { ($0.element, $0.offset) })
         let columnCount = (cells.map(\.column).max() ?? 0) + 1
         let pad = theme.tableCellInsets
-        let texts = cells.map { aligned(styler.attributed(document, range: $0.range), $0.alignment) }
-
-        var widths = [CGFloat](repeating: 0, count: columnCount)
-        for (cell, text) in zip(cells, texts) {
+        let texts = styledCells(from: min(kept, cells.count))
+        sizes.removeSubrange(min(kept, cells.count, sizes.count)...)
+        for text in texts {
             let natural = text.boundingRect(with: CGSize(width: theme.tableMaxColumnWidth, height: .greatestFiniteMagnitude),
                                             options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-            widths[cell.column] = max(widths[cell.column], min(theme.tableMaxColumnWidth, ceil(natural.width)))
+            sizes.append(CGSize(width: min(theme.tableMaxColumnWidth, ceil(natural.width)), height: ceil(natural.height)))
         }
+
+        var widths = [CGFloat](repeating: 0, count: columnCount)
+        for (cell, size) in zip(cells, sizes) { widths[cell.column] = max(widths[cell.column], size.width) }
         columnWidths = widths.map { max(24, $0) + pad.left + pad.right }
         var heights = [CGFloat](repeating: 0, count: rowIndex.count)
-        for (cell, text) in zip(cells, texts) {
-            let inner = columnWidths[cell.column] - pad.left - pad.right
-            let size = text.boundingRect(with: CGSize(width: inner, height: .greatestFiniteMagnitude),
-                                         options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+        for (cell, size) in zip(cells, sizes) {
             let row = rowIndex[cell.row] ?? 0
-            heights[row] = max(heights[row], ceil(size.height) + pad.top + pad.bottom)
+            heights[row] = max(heights[row], size.height + pad.top + pad.bottom)
         }
         rowHeights = heights
         gridSize = CGSize(width: columnWidths.reduce(0, +), height: rowHeights.reduce(0, +))
@@ -70,10 +75,11 @@ final class InlineTableBlockView: InlineBlockView {
             grid.addSubview(label)
             labels.append(label)
         }
-        for (index, label) in labels.enumerated() {
+        let first = cells.count - texts.count
+        for (index, label) in labels.enumerated() where index >= first {
             label.isHidden = index >= cells.count
             guard index < cells.count else { continue }
-            label.attributedText = texts[index]
+            label.attributedText = texts[index - first]
             label.accessibilityTraits = cells[index].header ? .header : .staticText
         }
         cellRows = cells.map { rowIndex[$0.row] ?? 0 }
@@ -81,7 +87,31 @@ final class InlineTableBlockView: InlineBlockView {
         grid.backgroundColor = theme.codeBlockBackground
         grid.layer.cornerRadius = theme.codeCornerRadius
         grid.layer.borderColor = theme.tableBorder.resolvedColor(with: traitCollection).cgColor
-        super.contentDidChange()
+        super.contentDidChange(from: start)
+    }
+
+    /// Text of the cells from `first` on. Spans and cells are both in document
+    /// order, so each span goes straight to its cells instead of every cell
+    /// looking through every span.
+    private func styledCells(from first: Int) -> [NSAttributedString] {
+        let cells = self.cells[first...], styler = self.styler
+        guard let head = cells.first, let tail = cells.last else { return [] }
+        var spans = [[MarkitSpan]](repeating: [], count: cells.count)
+        let changed = NSRange(location: head.range.location, length: max(0, NSMaxRange(tail.range) - head.range.location))
+        for span in document.spans where span.touches(changed) {
+            var low = cells.startIndex, high = cells.endIndex
+            while low < high {
+                let middle = (low + high) / 2
+                if NSMaxRange(cells[middle].range) <= span.start { low = middle + 1 } else { high = middle }
+            }
+            while low < cells.endIndex, cells[low].range.location < span.end {
+                if span.touches(cells[low].range) { spans[low - first].append(span) }
+                low += 1
+            }
+        }
+        return zip(cells, spans).map { cell, spans in
+            aligned(styler.attributed(document, range: cell.range, spans: spans), cell.alignment)
+        }
     }
 
     private var cellRows: [Int] = []

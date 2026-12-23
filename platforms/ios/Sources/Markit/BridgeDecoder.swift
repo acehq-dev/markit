@@ -204,14 +204,14 @@ enum BridgeDecoder {
             offset = int(dict, kOffset); checked = bool(dict, kChecked)
             source = string(dict, kSource); tag = string(dict, kTag)
         }
-        return MarkitSpan(
-            start: start, end: end, kind: kind, level: level, depth: depth,
-            language: language, url: url, file: file, diff: diff,
-            light: light, dark: dark, change: change, tex: tex, raw: raw,
-            display: display, png: png, width: width, height: height,
-            row: row, column: column, header: header, alignment: alignment,
-            target: target, reference_kind: reference_kind, alert: alert,
-            label: label, number: number, index: index, offset: offset,
-            checked: checked, source: source, tag: tag)
+        var fields = MarkitSpan.Fields()
+        fields.level = level; fields.depth = depth; fields.language = language; fields.url = url; fields.file = file
+        fields.diff = diff; fields.light = light; fields.dark = dark; fields.change = change; fields.tex = tex
+        fields.raw = raw; fields.display = display; fields.png = png.flatMap { Data(base64Encoded: $0) }
+        fields.width = width; fields.height = height; fields.row = row; fields.column = column; fields.header = header
+        fields.alignment = alignment; fields.target = target; fields.referenceKind = reference_kind; fields.alert = alert
+        fields.label = label; fields.number = number; fields.index = index; fields.offset = offset
+        fields.checked = checked; fields.source = source; fields.tag = tag
+        return MarkitSpan(start: start, end: end, kind: kind, fields: fields)
     }
 }

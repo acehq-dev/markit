@@ -29,8 +29,15 @@ final class BridgeDecodeTests: XCTestCase {
     private func checkSameDocument(
         _ data: Data, file: StaticString = #filePath, line: UInt = #line
     ) throws -> MarkitDocument {
-        let expected = try JSONDecoder().decode(MarkitDocument.self, from: data)
         let actual = try BridgeDecoder.document(from: data)
+        try checkSame(actual, as: JSONDecoder().decode(MarkitDocument.self, from: data), file: file, line: line)
+        return actual
+    }
+
+    private func checkSame(
+        _ actual: MarkitDocument, as expected: MarkitDocument,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
         XCTAssertEqual(
             actual.version, expected.version, file: file, line: line)
         XCTAssertEqual(actual.text, expected.text, file: file, line: line)
@@ -84,7 +91,13 @@ final class BridgeDecodeTests: XCTestCase {
             XCTAssertEqual(a.source, e.source, "\(where_).source", file: file, line: line)
             XCTAssertEqual(a.tag, e.tag, "\(where_).tag", file: file, line: line)
         }
-        return actual
+    }
+
+    func testParsingThroughTheBinaryTransportMatchesTheJSONExport() throws {
+        for flavor in [MarkitFlavor.standard, .github, .agent] {
+            let json = try JSONDecoder().decode(MarkitDocument.self, from: bridgeBytes(everyVariantSource, flavor: flavor))
+            checkSame(try Markit.parse(everyVariantSource, flavor: flavor), as: json)
+        }
     }
 
     /// Exercises every `Style` variant the renderer can emit.

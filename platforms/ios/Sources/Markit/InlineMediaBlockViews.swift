@@ -9,13 +9,13 @@ final class InlineRuleBlockView: InlineBlockView {
         super.init(host: host, document: document, plan: plan)
         isAccessibilityElement = false
         addSubview(line)
-        contentDidChange()
+        contentDidChange(from: 0)
     }
     required init?(coder: NSCoder) { fatalError("Created by MarkitInlineView") }
 
-    override func contentDidChange() {
+    override func contentDidChange(from start: Int) {
         line.backgroundColor = theme.ruleColor
-        super.contentDidChange()
+        super.contentDidChange(from: start)
     }
     override func measure(width: CGFloat) -> CGFloat { 9 }
     override func layoutSubviews() {
@@ -38,13 +38,13 @@ final class InlineImageBlockView: InlineBlockView {
         imageView.isAccessibilityElement = true
         imageView.accessibilityTraits = .image
         addSubview(imageView)
-        contentDidChange()
+        contentDidChange(from: 0)
     }
     required init?(coder: NSCoder) { fatalError("Created by MarkitInlineView") }
 
     override func discard() { load?.cancel() }
 
-    override func contentDidChange() {
+    override func contentDidChange(from start: Int) {
         let text = document.text as NSString
         let alt = NSIntersectionRange(plan.range, NSRange(location: 0, length: text.length))
         imageView.accessibilityLabel = text.substring(with: alt)
@@ -60,7 +60,7 @@ final class InlineImageBlockView: InlineBlockView {
                 if image != nil { self.heightDidChange() }
             }
         }
-        super.contentDidChange()
+        super.contentDidChange(from: start)
     }
 
     private func fitted(width: CGFloat) -> CGSize {

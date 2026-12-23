@@ -59,87 +59,98 @@ struct MarkitStyler {
     }
 
     func attributed(_ document: MarkitDocument, range: NSRange) -> NSAttributedString {
+        let safeRange = NSIntersectionRange(range, NSRange(location: 0, length: (document.text as NSString).length))
+        return attributed(document, range: safeRange, spans: document.spans.filter { $0.touches(safeRange) })
+    }
+
+    /// `range` styled by `spans`, which are the document's spans that touch it, in order.
+    func attributed(_ document: MarkitDocument, range safeRange: NSRange, spans: [MarkitSpan]) -> NSAttributedString {
         let source = document.text as NSString
-        let safeRange = NSIntersectionRange(range, NSRange(location: 0, length: source.length))
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = theme.lineSpacing
         paragraph.paragraphSpacing = theme.paragraphSpacing
         let output = NSMutableAttributedString(string: source.substring(with: safeRange),
                                                attributes: [.font: body, .foregroundColor: theme.textColor, .paragraphStyle: paragraph])
-        let spans = document.spans.filter { $0.end >= $0.start && NSIntersectionRange($0.range, safeRange).length > 0 }
-        for span in spans {
+        func local(_ span: MarkitSpan) -> NSRange {
             let clipped = NSIntersectionRange(span.range, safeRange)
-            apply(span, to: output, at: NSRange(location: clipped.location - safeRange.location, length: clipped.length))
+            return NSRange(location: clipped.location - safeRange.location, length: clipped.length)
         }
+        output.beginEditing()
+        defer { output.endEditing() }
+        var later: [MarkitSpan] = []
+        for span in spans {
+            apply(span, to: output, at: local(span), startsHere: span.start >= safeRange.location)
+            switch span.type {
+            case .alert, .footnoteReference, .html, .strong, .emphasis, .tableHeader: later.append(span)
+            default: break
+            }
+        }
+        guard !later.isEmpty else { return output }
         // An alert's title line takes its accent over the quote's colour; only where the alert starts.
-        for span in spans where span.kind == "alert" && span.start >= safeRange.location {
-            let clipped = NSIntersectionRange(span.range, safeRange)
-            alertTitle(span, in: output, at: NSRange(location: clipped.location - safeRange.location, length: clipped.length))
+        for span in later where span.type == .alert && span.start >= safeRange.location {
+            alertTitle(span, in: output, at: local(span))
         }
         // Superscripts shrink whatever font their run ended up with.
-        for span in spans where span.kind == "footnote_reference" || (span.kind == "html" && (span.tag == "sup" || span.tag == "sub")) {
-            let clipped = NSIntersectionRange(span.range, safeRange)
-            shift(NSRange(location: clipped.location - safeRange.location, length: clipped.length), in: output, up: span.tag != "sub")
+        for span in later where span.type == .footnoteReference || (span.type == .html && (span.tag == "sup" || span.tag == "sub")) {
+            shift(local(span), in: output, up: span.tag != "sub")
         }
         // Font traits compose after base fonts, regardless of equal span boundaries.
-        for span in spans where span.kind == "strong" || span.kind == "emphasis" || span.kind == "table_header" {
-            let clipped = NSIntersectionRange(span.range, safeRange)
-            let local = NSRange(location: clipped.location - safeRange.location, length: clipped.length)
-            let trait: UIFontDescriptor.SymbolicTraits = span.kind == "emphasis" ? .traitItalic : .traitBold
+        for span in later where span.type == .strong || span.type == .emphasis || span.type == .tableHeader {
+            let trait: UIFontDescriptor.SymbolicTraits = span.type == .emphasis ? .traitItalic : .traitBold
             let fallback = body
-            output.enumerateAttribute(.font, in: local) { value, subrange, _ in
-                let font = value as? UIFont ?? fallback
-                if let descriptor = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(trait)) {
-                    output.addAttribute(.font, value: UIFont(descriptor: descriptor, size: font.pointSize), range: subrange)
-                }
+            output.enumerateAttribute(.font, in: local(span)) { value, subrange, _ in
+                output.addAttribute(.font, value: Self.fonts.font(value as? UIFont ?? fallback, adding: trait), range: subrange)
             }
         }
         return output
     }
 
-    private func apply(_ span: MarkitSpan, to output: NSMutableAttributedString, at local: NSRange) {
-        switch span.kind {
-        case "heading":
+    /// Fonts with traits added. Making one asks CoreText to match a font, which costs more than styling a paragraph.
+    private static let fonts = TraitFonts()
+
+    private func apply(_ span: MarkitSpan, to output: NSMutableAttributedString, at local: NSRange, startsHere: Bool) {
+        switch span.type {
+        case .heading:
             let level = span.level ?? 1
             output.addAttribute(.font, value: theme.headingFont(level: level).font(compatibleWith: traits), range: local)
             output.addAttribute(.accessibilityTextHeadingLevel, value: NSNumber(value: level), range: local)
-        case "code", "code_block":
+        case .code, .codeBlock:
             output.addAttribute(.font, value: monospace, range: local)
-            if span.kind == "code" { output.addAttribute(.backgroundColor, value: theme.inlineCodeBackground, range: local) }
-        case "table":
+            if span.type == .code { output.addAttribute(.backgroundColor, value: theme.inlineCodeBackground, range: local) }
+        case .table:
             output.addAttribute(.font, value: table, range: local)
-        case "syntax":
+        case .syntax:
             output.addAttribute(.foregroundColor, value: syntaxColor(span), range: local)
-        case "strikethrough":
+        case .strikethrough:
             output.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: local)
-        case "link":
+        case .link:
             if let url = span.url.flatMap(URL.init(string:)) {
                 output.addAttribute(.link, value: url, range: local)
                 if let color = theme.linkColor { output.addAttribute(.foregroundColor, value: color, range: local) }
             }
-        case "reference":
+        case .reference:
             let reference = MarkitReference(kind: span.reference_kind ?? "file", target: span.target ?? "")
             output.addAttributes([.link: reference.url, .markitReference: reference.target, .markitReferenceKind: reference.kind], range: local)
             if let color = theme.linkColor { output.addAttribute(.foregroundColor, value: color, range: local) }
-        case "quote", "list_item":
+        case .quote, .listItem:
             indent(span, in: output, at: local)
-        case "diff":
+        case .diff:
             guard diffBackgrounds, let color = diffColor(span) else { return }
             output.addAttribute(.backgroundColor, value: color, range: local)
-        case "math":
+        case .math:
             attachMath(span, to: output, at: local)
-        case "alert":
+        case .alert:
             if let kind = span.alert { output.addAttribute(.markitAlert, value: kind, range: local) }
-        case "footnote_reference":
+        case .footnoteReference:
             // A reference of kind `footnote`: hosts get it through `onReference`.
             let reference = MarkitReference(kind: "footnote", target: span.label ?? String(span.number ?? 0))
             output.addAttributes([.link: reference.url, .markitReference: reference.target, .markitReferenceKind: reference.kind], range: local)
             if let color = theme.linkColor { output.addAttribute(.foregroundColor, value: color, range: local) }
-        case "footnote_definition":
+        case .footnoteDefinition:
             output.addAttributes([.font: theme.footnoteFont.font(compatibleWith: traits), .foregroundColor: theme.secondaryTextColor], range: local)
-        case "task":
-            task(span, in: output, at: local)
-        case "html":
+        case .task:
+            if startsHere { task(span, in: output, at: local) }
+        case .html:
             if span.tag == "u" || span.tag == "ins" { output.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: local) }
         default:
             // Unknown and structural kinds (paragraph, rule, table_cell, image...) keep body text.
@@ -186,7 +197,7 @@ struct MarkitStyler {
     }
 
     private func indent(_ span: MarkitSpan, in output: NSMutableAttributedString, at local: NSRange) {
-        let quote = span.kind == "quote"
+        let quote = span.type == .quote
         let indent = CGFloat(span.depth ?? 1) * (quote ? theme.quoteIndent : theme.listIndent)
         let firstLine = quote ? indent : indent - theme.listMarkerWidth
         output.enumerateAttribute(.paragraphStyle, in: local) { value, subrange, _ in
@@ -207,10 +218,9 @@ struct MarkitStyler {
     }
 
     private func syntaxColor(_ span: MarkitSpan) -> UIColor {
-        if let light = span.light, let index = MarkitColorPair.defaultSyntaxIndex[light], index < palette.count,
-           span.dark == nil || span.dark == MarkitColorPair.defaultSyntaxHex[index].dark {
-            return palette[index]
-        }
+        if let index = span.paletteIndex ?? span.light.flatMap({ light in
+            MarkitSpan.palette.firstIndex { $0.light == light && (span.dark == nil || span.dark == $0.dark) }
+        }), index < palette.count { return palette[index] }
         let light = span.light.map { UIColor(markitHex: $0) } ?? theme.syntaxFallback.light
         let dark = span.dark.map { UIColor(markitHex: $0) } ?? theme.syntaxFallback.dark
         return MarkitColorPair(light: light, dark: dark).color(for: traits?.userInterfaceStyle)
@@ -219,10 +229,11 @@ struct MarkitStyler {
     private func attachMath(_ span: MarkitSpan, to output: NSMutableAttributedString, at local: NSRange) {
         // The source travels with the run even when no image is drawn, for copy and plain-text hosts.
         output.addAttribute(.markitRaw, value: span.raw ?? span.tex ?? "", range: local)
-        guard local.length == 1, let data = span.png.flatMap({ Data(base64Encoded: $0) }), let image = UIImage(data: data) else { return }
+        guard local.length == 1, let data = span.pngData else { return }
         let ink = traits.map { theme.textColor.resolvedColor(with: $0) } ?? theme.textColor
+        guard let image = MathImages.shared.image(data, ink: ink) else { return }
         let attachment = NSTextAttachment()
-        attachment.image = image.withTintColor(ink, renderingMode: .alwaysOriginal)
+        attachment.image = image
         let scale = body.pointSize / 16
         let width = CGFloat(span.width ?? 0) / 2 * scale, height = CGFloat(span.height ?? 0) / 2 * scale
         let fit = min(1, theme.maxAttachmentWidth / max(1, width))
@@ -231,14 +242,46 @@ struct MarkitStyler {
     }
 }
 
-/// Copies attachment runs as their original source.
-final class CopyTextView: UITextView {
-    override func copy(_ sender: Any?) {
-        var text = ""
-        attributedText.enumerateAttribute(.markitRaw, in: selectedRange) { value, range, _ in
-            text += (value as? String) ?? (attributedText.string as NSString).substring(with: range)
-        }
-        UIPasteboard.general.string = text
+/// Decoded formula images, so an update to a paragraph does not decode its formulas again.
+private final class MathImages: @unchecked Sendable {
+    static let shared = MathImages()
+    private final class Key: NSObject {
+        let data: Data, ink: UIColor
+        init(_ data: Data, _ ink: UIColor) { self.data = data; self.ink = ink }
+        override var hash: Int { data.hashValue ^ ink.hash }
+        override func isEqual(_ object: Any?) -> Bool { (object as? Key).map { $0.data == data && $0.ink == ink } ?? false }
+    }
+    // NSCache is safe to use from any thread.
+    private let images = NSCache<Key, UIImage>()
+    private init() { images.totalCostLimit = 4 * 1024 * 1024 }
+
+    func image(_ data: Data, ink: UIColor) -> UIImage? {
+        let key = Key(data, ink)
+        if let kept = images.object(forKey: key) { return kept }
+        guard let image = UIImage(data: data)?.withTintColor(ink, renderingMode: .alwaysOriginal) else { return nil }
+        images.setObject(image, forKey: key, cost: data.count + Int(image.size.width * image.size.height) * 4)
+        return image
+    }
+}
+
+/// Fonts made by adding a trait to another font.
+private final class TraitFonts: @unchecked Sendable {
+    private final class Key: NSObject {
+        let font: UIFont, trait: UInt32
+        init(_ font: UIFont, _ trait: UInt32) { self.font = font; self.trait = trait }
+        override var hash: Int { font.hash ^ Int(trait) }
+        override func isEqual(_ object: Any?) -> Bool { (object as? Key).map { $0.trait == trait && $0.font == font } ?? false }
+    }
+    private let fonts = NSCache<Key, UIFont>()
+
+    /// `font` itself when it has no such face.
+    func font(_ font: UIFont, adding trait: UIFontDescriptor.SymbolicTraits) -> UIFont {
+        let key = Key(font, trait.rawValue)
+        if let kept = fonts.object(forKey: key) { return kept }
+        let made = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(trait))
+            .map { UIFont(descriptor: $0, size: font.pointSize) } ?? font
+        fonts.setObject(made, forKey: key)
+        return made
     }
 }
 #endif

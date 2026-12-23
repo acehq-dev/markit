@@ -12,11 +12,16 @@ final class InlineCodeBlockView: InlineBlockView {
     private let scroller = UIScrollView()
     private let code: InlineTextStack
     private let footerDivider = UIView()
-    private let toggle = UIButton(type: .system)
+    /// Made when the block first grows long enough to fold.
+    private var toggle: UIButton?
     private var bands: [UIView] = []
     private var diffLines: [(range: NSRange, color: UIColor)] = []
     private var textSize = CGSize.zero
-    private var lineCount = 0
+    /// Where each line starts, from the start of the block.
+    private var lineStarts: [Int] = []
+    private var lineCount: Int { lineStarts.count }
+    /// How much of the block the text view holds.
+    private var shownLength = 0
     private var collapsible = false
     private var expanded = false
     private var copiedReset: Task<Void, Never>?
@@ -31,73 +36,118 @@ final class InlineCodeBlockView: InlineBlockView {
         copyButton.setTitle("Copy", for: .normal)
         copyButton.accessibilityLabel = "Copy code"
         copyButton.addTarget(self, action: #selector(copyCode), for: .touchUpInside)
-        toggle.contentHorizontalAlignment = .leading
-        toggle.addTarget(self, action: #selector(toggleExpanded), for: .touchUpInside)
         scroller.showsVerticalScrollIndicator = false
         scroller.alwaysBounceVertical = false
         scroller.scrollsToTop = false
         scroller.addSubview(code.view)
         header.addSubview(title)
         header.addSubview(copyButton)
-        for view in [header, divider, scroller, footerDivider, toggle] { addSubview(view) }
-        contentDidChange()
+        for view in [header, divider, scroller, footerDivider] { addSubview(view) }
+        contentDidChange(from: 0)
     }
     required init?(coder: NSCoder) { fatalError("Created by MarkitInlineView") }
 
     override func discard() { copiedReset?.cancel() }
 
-    override func contentDidChange() {
-        let theme = self.theme
+    /// A fence shows its language before it has any code to compare.
+    override func update(document: MarkitDocument, plan: InlineBlockPlan) {
+        super.update(document: document, plan: plan)
+        styleTitle()
+    }
+
+    override func contentDidChange(from start: Int) {
         let text = document.text as NSString
         let range = NSIntersectionRange(plan.range, NSRange(location: 0, length: text.length))
-        lineCount = range.length == 0 ? 0 : countLines(in: range, text: text)
+        findLines(from: start, in: range, text: text)
         let rule = host?.codeCollapse
         collapsible = rule.map { lineCount > $0.collapseAbove } ?? false
-        let shown = collapsible && !expanded ? firstLines(of: range, count: rule?.visibleLines ?? lineCount, text: text) : range
+        var shown = range
+        if collapsible, !expanded, let rule, rule.visibleLines < lineCount { shown.length = lineStarts[rule.visibleLines] - 1 }
+        showCode(from: start, in: shown)
 
+        code.view.allowsSelection = host?.isTextSelectable ?? true
+        if start == 0 { styleFrame() }
+        styleToggle()
+        super.contentDidChange(from: start)
+    }
+
+    /// Lines before `start` are where they were.
+    private func findLines(from start: Int, in range: NSRange, text: NSString) {
+        guard range.length > 0 else { lineStarts = []; return }
+        if start == 0 { lineStarts = [0] } else { while let last = lineStarts.last, last > start { lineStarts.removeLast() } }
+        var at = range.location + (lineStarts.last ?? 0)
+        let end = NSMaxRange(range)
+        while at < end {
+            let found = text.range(of: "\n", options: .literal, range: NSRange(location: at, length: end - at))
+            guard found.location != NSNotFound else { break }
+            at = NSMaxRange(found)
+            lineStarts.append(at - range.location)
+        }
+    }
+
+    /// Styles and lays out only from the first line that changed, which for a
+    /// folded block that keeps growing is nothing at all.
+    private func showCode(from start: Int, in shown: NSRange) {
+        guard start < shown.length || shown.length != shownLength || start == 0 else { return }
+        let changed = min(start, shown.length, shownLength)
+        let from = changed == 0 ? 0 : lineStarts.last { $0 <= changed } ?? 0
+        shownLength = shown.length
         var styler = self.styler
         styler.diffBackgrounds = false
-        code.view.attributedText = styler.attributed(document, range: shown)
-        code.view.isSelectable = host?.isTextSelectable ?? true
-        code.view.accessibilityLabel = titleText
-        // A non-scrolling UITextView resizes its container to its own frame, which
-        // was fitted to the previous text; measure unbounded so new lines aren't cut.
-        code.container.size = InlineTextStack.unwrappedSize
-        code.layout.ensureLayout(for: code.container)
-        let used = code.layout.usedRect(for: code.container)
-        textSize = CGSize(width: ceil(used.width), height: ceil(used.height))
+        let rest = NSRange(location: shown.location + from, length: shown.length - from)
+        code.replace(from: from, with: styler.attributed(document, range: rest))
+        textSize = code.size()
         diffLines = document.spans.compactMap { span in
-            guard span.kind == "diff", let color = styler.diffColor(span) else { return nil }
+            guard span.type == .diff, span.touches(shown), let color = styler.diffColor(span) else { return nil }
             let clipped = NSIntersectionRange(span.range, shown)
-            guard clipped.length > 0 else { return nil }
             return (range: NSRange(location: clipped.location - shown.location, length: clipped.length), color: color)
         }
+    }
 
+    private func styleFrame() {
+        let theme = self.theme
         let caption = theme.captionFont.font(compatibleWith: traitCollection)
-        title.text = titleText
+        styleTitle()
         title.font = caption
         title.textColor = theme.secondaryTextColor
         copyButton.titleLabel?.font = caption
         copyButton.tintColor = theme.secondaryTextColor
-        toggle.titleLabel?.font = caption
-        toggle.tintColor = theme.secondaryTextColor
-        toggle.setTitle(expanded ? "Collapse" : "Show all \(lineCount) lines", for: .normal)
-        toggle.accessibilityValue = expanded ? "Expanded" : "Collapsed"
-        toggle.isHidden = !collapsible
-        footerDivider.isHidden = !collapsible
         header.backgroundColor = theme.codeHeaderBackground
         backgroundColor = theme.codeBlockBackground
         divider.backgroundColor = theme.codeBorder
         footerDivider.backgroundColor = theme.codeBorder
         layer.cornerRadius = theme.codeCornerRadius
         layer.borderColor = theme.codeBorder.resolvedColor(with: traitCollection).cgColor
-        super.contentDidChange()
+    }
+
+    private func styleTitle() {
+        let text = titleText
+        guard title.text != text else { return }
+        title.text = text
+        code.view.accessibilityLabel = text
+    }
+
+    private func styleToggle() {
+        footerDivider.isHidden = !collapsible
+        guard collapsible else { toggle?.isHidden = true; return }
+        let toggle = self.toggle ?? UIButton(type: .system)
+        if self.toggle == nil {
+            toggle.contentHorizontalAlignment = .leading
+            toggle.addTarget(self, action: #selector(toggleExpanded), for: .touchUpInside)
+            addSubview(toggle)
+            self.toggle = toggle
+        }
+        toggle.isHidden = false
+        toggle.titleLabel?.font = theme.captionFont.font(compatibleWith: traitCollection)
+        toggle.tintColor = theme.secondaryTextColor
+        toggle.setTitle(expanded ? "Collapse" : "Show all \(lineCount) lines", for: .normal)
+        toggle.accessibilityValue = expanded ? "Expanded" : "Collapsed"
     }
 
     private var titleText: String {
         let start = plan.range.location
-        if let file = document.spans.first(where: { $0.kind == "code_metadata" && $0.start == start })?.file, !file.isEmpty { return file }
-        if let language = document.spans.first(where: { $0.kind == "code_block" && $0.start == start })?.language, !language.isEmpty { return language }
+        if let file = document.spans.first(where: { $0.type == .codeMetadata && $0.start == start })?.file, !file.isEmpty { return file }
+        if let language = document.spans.first(where: { $0.type == .codeBlock && $0.start == start })?.language, !language.isEmpty { return language }
         return "text"
     }
 
@@ -124,7 +174,7 @@ final class InlineCodeBlockView: InlineBlockView {
         code.view.frame = CGRect(x: insets.left, y: insets.top, width: textSize.width, height: textSize.height)
         layoutBands(width: contentWidth)
         footerDivider.frame = CGRect(x: 0, y: scroller.frame.maxY, width: width, height: 1)
-        toggle.frame = CGRect(x: insets.left, y: scroller.frame.maxY + 1, width: width - insets.left - insets.right, height: headerHeight)
+        toggle?.frame = CGRect(x: insets.left, y: scroller.frame.maxY + 1, width: width - insets.left - insets.right, height: headerHeight)
     }
 
     private func layoutBands(width: CGFloat) {
@@ -161,33 +211,8 @@ final class InlineCodeBlockView: InlineBlockView {
 
     @objc private func toggleExpanded() {
         expanded.toggle()
-        contentDidChange()
+        contentDidChange(from: plan.range.length)
         heightDidChange()
-    }
-
-    private func countLines(in range: NSRange, text: NSString) -> Int {
-        var count = 1, at = range.location
-        let end = NSMaxRange(range)
-        while at < end {
-            let found = text.range(of: "\n", options: .literal, range: NSRange(location: at, length: end - at))
-            guard found.location != NSNotFound else { break }
-            count += 1
-            at = NSMaxRange(found)
-        }
-        return count
-    }
-
-    private func firstLines(of range: NSRange, count lines: Int, text: NSString) -> NSRange {
-        var remaining = lines, at = range.location
-        let end = NSMaxRange(range)
-        while remaining > 0, at < end {
-            let found = text.range(of: "\n", options: .literal, range: NSRange(location: at, length: end - at))
-            guard found.location != NSNotFound else { return range }
-            remaining -= 1
-            if remaining == 0 { return NSRange(location: range.location, length: found.location - range.location) }
-            at = NSMaxRange(found)
-        }
-        return range
     }
 }
 #endif

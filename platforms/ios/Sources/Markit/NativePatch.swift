@@ -6,16 +6,15 @@ import Foundation
 /// extension of the block the stream already holds, so a long live fence
 /// costs Rust time and bridge bytes proportional to each append.
 enum NativePatchReader {
-    private static let palette: [(String, String)] = [
-        ("#24292f", "#c9d1d9"), ("#6e7781", "#8b949e"), ("#0a3069", "#a5d6ff"), ("#0550ae", "#79c0ff"),
-        ("#cf222e", "#ff7b72"), ("#8250df", "#d2a8ff"), ("#953800", "#ffa657"), ("#116329", "#7ee787"),
-    ]
-
     private struct Reader {
         let bytes: UnsafeRawBufferPointer
         func word(_ at: Int) throws -> Int {
             guard at >= 0, at <= bytes.count - 4 else { throw MarkitBinaryError.malformed }
-            return Int(UInt32(bytes[at]) | UInt32(bytes[at + 1]) << 8 | UInt32(bytes[at + 2]) << 16 | UInt32(bytes[at + 3]) << 24)
+            return known(at)
+        }
+        /// A word inside a part whose size was already checked.
+        @inline(__always) func known(_ at: Int) -> Int {
+            Int(UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: at, as: UInt32.self)))
         }
     }
 
@@ -67,7 +66,7 @@ enum NativePatchReader {
     }
 
     /// One MKBP v1 document. Same field values as the JSON export, with math
-    /// PNG bytes re-encoded as base64 to keep `MarkitSpan.png` unchanged.
+    /// images as bytes.
     static func document(_ bytes: UnsafeRawBufferPointer) throws -> MarkitDocument {
         let r = Reader(bytes: bytes)
         guard bytes.count >= 32, Array(bytes[0..<4]) == [77, 75, 66, 80] else { throw MarkitBinaryError.malformed }
@@ -92,60 +91,58 @@ enum NativePatchReader {
         spans.reserveCapacity(spanCount)
         for i in 0..<spanCount {
             let at = spansAt + i * 40
-            let start = try r.word(at), end = try r.word(at + 4), spanTag = try r.word(at + 8)
-            let a = try (0..<7).map { try r.word(at + 12 + $0 * 4) }
-            var kind = "", level: Int?, depth: Int?, language: String?, url: String?, file: String?, diff: Bool?
-            var light: String?, dark: String?, change: String?, tex: String?, raw: String?, display: Bool?
-            var png: String?, width: Int?, height: Int?, row: Int?, column: Int?, header: Bool?
-            var alignment: String?, target: String?, referenceKind: String?
-            var alert: String?, label: String?, number: Int?, index: Int?, offset: Int?, checked: Bool?
-            var source: String?, tag: String?
-            switch spanTag {
-            case 1: kind = "heading"; level = a[0]
-            case 2: kind = "paragraph"
-            case 3: kind = "strong"
-            case 4: kind = "emphasis"
-            case 5: kind = "strikethrough"
-            case 6: kind = "code"
-            case 7: kind = "code_block"; language = try string(a[0])
-            case 8: kind = "link"; url = try string(a[0])
-            case 9: kind = "image"; url = try string(a[0])
-            case 10: kind = "quote"; depth = a[0]
-            case 11: kind = "list_item"; depth = a[0]
-            case 12: kind = "table"
-            case 13: kind = "table_header"
-            case 14: kind = "rule"
-            case 15: kind = "reference"; referenceKind = try string(a[0]); target = try string(a[1])
+            let start = r.known(at), end = r.known(at + 4)
+            func a(_ index: Int) -> Int { r.known(at + 12 + index * 4) }
+            func add(_ type: MarkitSpan.Tag, _ set: (inout MarkitSpan.Fields) throws -> Void) rethrows {
+                var fields = MarkitSpan.Fields()
+                try set(&fields)
+                spans.append(MarkitSpan(start: start, end: end, type: type, fields: fields))
+            }
+            func number(_ type: MarkitSpan.Tag, _ value: Int) {
+                spans.append(MarkitSpan(start: start, end: end, type: type, small: .init(a: Int32(clamping: value))))
+            }
+            switch r.known(at + 8) {
+            case 1: number(.heading, a(0))
+            case 2: number(.paragraph, 0)
+            case 3: number(.strong, 0)
+            case 4: number(.emphasis, 0)
+            case 5: number(.strikethrough, 0)
+            case 6: number(.code, 0)
+            case 7: try add(.codeBlock) { $0.language = try string(a(0)) }
+            case 8: try add(.link) { $0.url = try string(a(0)) }
+            case 9: try add(.image) { $0.url = try string(a(0)) }
+            case 10: number(.quote, a(0))
+            case 11: number(.listItem, a(0))
+            case 12: number(.table, 0)
+            case 13: number(.tableHeader, 0)
+            case 14: number(.rule, 0)
+            case 15: try add(.reference) { $0.referenceKind = try string(a(0)); $0.target = try string(a(1)) }
             case 16:
-                kind = "code_metadata"; diff = a[1] != 0
-                if a[0] != Int(UInt32.max) { file = try string(a[0]) }
+                if a(0) == Int(UInt32.max) { number(.codeMetadata, a(1) != 0 ? 1 : 0) } else {
+                    try add(.codeMetadata) { $0.file = try string(a(0)); $0.diff = a(1) != 0 }
+                }
             case 17:
-                guard a[0] < palette.count else { throw MarkitBinaryError.malformed }
-                kind = "syntax"; light = palette[a[0]].0; dark = palette[a[0]].1
-            case 18: kind = "diff"; change = try string(a[0])
+                guard a(0) < MarkitSpan.palette.count else { throw MarkitBinaryError.malformed }
+                spans.append(.syntax(start: start, end: end, palette: a(0)))
+            case 18: try add(.diff) { $0.change = try string(a(0)) }
             case 19:
-                kind = "math"; tex = try string(a[0]); raw = try string(a[1]); display = a[2] != 0
-                png = Data(try blob(a[3])).base64EncodedString(); width = a[4]; height = a[5]
-            case 20:
-                kind = "table_cell"; row = a[0]; column = a[1]; header = a[2] != 0; alignment = try string(a[3])
-            case 21: kind = "syntax"; light = hex(a[0]); dark = hex(a[1])
-            case 22: kind = "syntax"; light = try string(a[0]); dark = try string(a[1])
-            case 23: kind = "alert"; alert = try string(a[0])
-            case 24: kind = "footnote_reference"; label = try string(a[0]); number = a[1]
-            case 25: kind = "footnote_definition"; label = try string(a[0]); number = a[1]
-            case 26: kind = "task"; index = a[0]; offset = a[1]; checked = a[2] != 0
-            case 27: kind = "diagram"; language = try string(a[0]); source = try string(a[1])
-            case 28: kind = "video"; url = try string(a[0])
-            case 29: kind = "html"; tag = try string(a[0])
-            case 30: kind = "dark_image"; url = try string(a[0])
+                try add(.math) {
+                    $0.tex = try string(a(0)); $0.raw = try string(a(1)); $0.display = a(2) != 0
+                    $0.png = Data(try blob(a(3))); $0.width = a(4); $0.height = a(5)
+                }
+            case 20: spans.append(.tableCell(start: start, end: end, row: a(0), column: a(1), header: a(2) != 0, alignment: try string(a(3))))
+            case 21: spans.append(.syntax(start: start, end: end, light: a(0), dark: a(1)))
+            case 22: spans.append(.syntax(start: start, end: end, light: try string(a(0)), dark: try string(a(1))))
+            case 23: try add(.alert) { $0.alert = try string(a(0)) }
+            case 24: try add(.footnoteReference) { $0.label = try string(a(0)); $0.number = a(1) }
+            case 25: try add(.footnoteDefinition) { $0.label = try string(a(0)); $0.number = a(1) }
+            case 26: try add(.task) { $0.index = a(0); $0.offset = a(1); $0.checked = a(2) != 0 }
+            case 27: try add(.diagram) { $0.language = try string(a(0)); $0.source = try string(a(1)) }
+            case 28: try add(.video) { $0.url = try string(a(0)) }
+            case 29: try add(.html) { $0.tag = try string(a(0)) }
+            case 30: try add(.darkImage) { $0.url = try string(a(0)) }
             default: throw MarkitBinaryError.malformed
             }
-            spans.append(MarkitSpan(start: start, end: end, kind: kind, level: level, depth: depth, language: language,
-                                    url: url, file: file, diff: diff, light: light, dark: dark, change: change, tex: tex,
-                                    raw: raw, display: display, png: png, width: width, height: height, row: row,
-                                    column: column, header: header, alignment: alignment, target: target,
-                                    reference_kind: referenceKind, alert: alert, label: label, number: number,
-                                    index: index, offset: offset, checked: checked, source: source, tag: tag))
         }
         var blocks: [MarkitBlock] = []
         blocks.reserveCapacity(blockCount)
@@ -154,10 +151,5 @@ enum NativePatchReader {
             blocks.append(MarkitBlock(start: try r.word(at), end: try r.word(at + 4), kind: try string(try r.word(at + 8))))
         }
         return MarkitDocument(version: version, text: text, spans: spans, blocks: blocks)
-    }
-
-    private static func hex(_ rgb: Int) -> String {
-        let digits = Array("0123456789abcdef")
-        return "#" + String((0..<6).map { digits[(rgb >> (20 - $0 * 4)) & 15] })
     }
 }
