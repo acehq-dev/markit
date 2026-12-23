@@ -11,7 +11,7 @@ const CASES: [(&str, &str, bool); 4] = [
     ("invalid_tex", r"\frac{", false),
 ];
 fn clear() {
-    CACHE.with(|c| *c.borrow_mut() = crate::cache::Cache::new(4 * 1024 * 1024));
+    *CACHE.lock() = Cache::new(4 * 1024 * 1024);
 }
 #[test]
 #[ignore]

@@ -17,7 +17,8 @@ function lineAt(starts, at) {
 // the packed rows from Rust (`[additions, deletions, kind, old+1, new+1, ...]`)
 // for a diff fence; it decides each row's tint, <ins>/<del> and line numbers.
 // `previous` is an earlier result: text that extends it is only read from there.
-export function codeLines(source, words, diff = null, doc = globalThis.document, previous = null) {
+// `same` says how much of the ranges and rows an update kept from which ones.
+export function codeLines(source, words, diff = null, doc = globalThis.document, previous = null, same = null) {
   const grown = previous !== null && source.startsWith(previous.source);
   const starts = grown ? previous.starts.slice() : [0];
   const known = starts.length - 1;
@@ -69,14 +70,18 @@ export function codeLines(source, words, diff = null, doc = globalThis.document,
     /** Lines with text, not counting the empty one after a final newline. */
     lines: starts.length - (ends ? 1 : 0),
     width, row, runs, slice: (from, to) => Array.from({ length: to - from }, (_, i) => row(from + i)),
-    source, words, starts, firstRun, count, diff, diffRows,
+    source, words, starts, firstRun, count, diff, diffRows, same,
   };
 }
 
+/** Whether `b` is an update of exactly the ranges in `a`. */
+const keptFrom = (a, b) => b.same?.ranges === a.words;
+
 /** Offset of the first character whose text or colour differs. */
 function firstChange(a, b) {
-  let at = 0;
-  for (let ra = 0, rb = 0; ra < a.count && rb < b.count;) {
+  const kept = keptFrom(a, b) ? (b.same.words - b.firstRun) / 3 : 0;
+  let at = kept ? b.words[b.same.words - 3] : 0;
+  for (let ra = kept, rb = kept; ra < a.count && rb < b.count;) {
     const oa = a.firstRun + ra * 3, ob = b.firstRun + rb * 3;
     if (a.words[oa + 1] !== b.words[ob + 1] || a.words[oa + 2] !== b.words[ob + 2]) break;
     const ea = a.words[oa], eb = b.words[ob];
@@ -96,7 +101,8 @@ export function firstChangedLine(a, b) {
   const change = firstChange(a, b);
   const line = change === a.source.length && change === b.source.length ? b.length : Math.min(lineAt(b.starts, change), a.length);
   if (!a.diff) return line;
-  for (let index = 0; index < line; index++) {
+  const rows = keptFrom(a, b) && b.same.diff ? (b.same.diff - 2) / 3 : 0;
+  for (let index = rows; index < line; index++) {
     if ((index < a.diffRows) !== (index < b.diffRows)) return index;
     if (index >= a.diffRows) return line;
     const at = 2 + index * 3;

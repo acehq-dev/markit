@@ -6,7 +6,7 @@
 use crate::document::{Block, Document, Style};
 use crate::fence_doc::{FenceChange, FenceExtension};
 use crate::stream_part::{join_blocks, shift, Mode, Part, Run};
-use crate::{References, RenderedBlock, WebCode};
+use crate::{References, RenderedBlock};
 use pulldown_cmark::{Event, Tag, TagEnd};
 use std::borrow::Cow;
 use std::ops::Range;
@@ -55,6 +55,7 @@ pub(crate) struct Step {
     units: usize,
     spans: usize,
     html_units: usize,
+    codes: usize,
     /// The items finished by this update.
     finished: Part,
 }
@@ -309,6 +310,7 @@ impl OpenItems {
             units: self.kept.units,
             spans: self.kept.spans.len(),
             html_units: self.kept_html_units,
+            codes: self.kept.codes.len(),
             finished: finished.clone(),
         };
         self.checkpoint += split - lead;
@@ -398,12 +400,16 @@ impl OpenItems {
         })
     }
 
-    /// `step` for a host that holds the HTML before it: how many UTF-16
-    /// units of it to keep, the HTML after them, and every code body.
-    pub(crate) fn web_change(&self, step: Step) -> (usize, String, Vec<WebCode>) {
-        let html = step.finished.html + &self.open.html + self.close();
-        let codes = self.kept.codes.iter().chain(&self.open.codes);
-        (step.html_units, html, codes.cloned().collect())
+    /// `step` for a host that holds the HTML and code bodies before it.
+    pub(crate) fn web_change(&self, step: Step) -> crate::web_patch::WebItems {
+        let mut codes = step.finished.codes;
+        codes.extend(self.open.codes.iter().cloned());
+        crate::web_patch::WebItems {
+            keep_utf16: step.html_units,
+            html: step.finished.html + &self.open.html + self.close(),
+            keep_codes: step.codes,
+            codes,
+        }
     }
 }
 

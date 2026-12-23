@@ -80,7 +80,8 @@ export class CodeView {
     if (!old || typeof payload?.source !== 'string') return false;
     const b = payload.info;
     if (a.language !== b.language || a.diff !== b.diff || a.file !== b.file) return false;
-    const next = codeLines(payload.source, payload.ranges, payload.diff ?? null, this.#doc, old);
+    const next = codeLines(payload.source, payload.ranges, payload.diff ?? null, this.#doc, old, payload.same);
+    payload.same = undefined;
     if (this.#virtual && next.length <= DOM_ROWS) return false;
     this.#show(next, firstChangedLine(old, next));
     return true;

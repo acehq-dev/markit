@@ -84,7 +84,7 @@ the sentinel `0xffffffff`; the empty file string differs from absence.
 
 Tags 23 to 30 only occur in GitHub and agent flavour documents. They are additive: the
 record layout, header and transport version are unchanged (MKBP 1, MKNP 2,
-MKWP 2). The bundled Swift, Kotlin and test readers decode them; an older
+MKWP 3). The bundled Swift, Kotlin and test readers decode them; an older
 reader that rejects unknown tags must be updated before it reads GitHub
 flavour output.
 
@@ -167,9 +167,14 @@ Kind 1 always applies to the block the host already holds at `replace_from + i`.
 
 A top-level list or table longer than 512 bytes is sent the same way: the host keeps the finished items and each patch carries the last two. A table's own span grows with it, so it is the one `head` span. Rust parses and renders only those open items (`stream_items.rs`). It reads the whole block again when an update could reach further back: the block ends, the list turns loose, or a link or footnote definition arrives.
 
-### MKWP version 2
+### MKWP version 3
 
-`StreamRenderer::append_web_patch` (Wasm `appendPacked`) is private to the bundled worker. Each block starts with a `u32` count of UTF-16 units: the HTML that stays from the last block the worker decoded, before the block's own HTML. It is 0 except for a growing list or table.
+`StreamRenderer::append_web_patch` (Wasm `appendPacked`) is private to the bundled worker and page. A block that grew is sent as what follows the part the page already has, so an update costs what it adds:
+
+- Each block is a `u32` count of UTF-16 units the page keeps of its HTML for that block, the HTML that follows them, a `u32` count of code bodies it keeps, and the bodies after those.
+- Each body's colour words, and its diff rows, start with a `u32` count of words the page keeps from the body at the same place, before the words that follow them. Diff rows always lead with the two current totals, which are not part of what follows.
+
+Every count is 0 for a block sent whole. Only the last block grows, and only after the page was sent that block. The worker passes the parts on without joining them; `joinBlocks` in `render-core.js` does that on the page. `tests/web_patch.rs` replays patches in an independent model of the page and compares it with a full render after every update.
 
 The Rust model in `tests/native_patch.rs` replays version 2 patches and compares every step against the eager JSON stream for long Rust, Python, diff, plain and dense fences appended by line, by 7 bytes and by character.
 

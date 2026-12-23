@@ -4,6 +4,7 @@ import { CodeView } from './code-view.js';
 import { morphChildren } from './dom-morph.js';
 import { GrowingBlock } from './growing-block.js';
 import { engineFor } from './engine.js';
+import { joinBlocks } from './render-core.js';
 import { scheduleFrame } from './frame.js';
 import { GithubFeatures } from './github.js';
 import { StreamHold } from './stream-hold.js';
@@ -115,11 +116,7 @@ export class MarkitRenderer {
     try {
       const patch = await this.#renderPatch(job.source, job.finalized, job.grown);
       if (this.#destroyed) throw new Error('Renderer disposed');
-      for (const block of patch.blocks) {
-        for (const code of block.codes ?? []) {
-          if (typeof code.source !== 'string') code.source = job.source.slice(code.start, code.end);
-        }
-      }
+      patch.blocks = joinBlocks(this.#html, patch, job.source);
       this.#html.splice(patch.replace_from, this.#html.length - patch.replace_from, ...patch.blocks);
       this.#dirty = Math.min(this.#dirty, patch.replace_from);
       this.#ready.push({ job, patch });

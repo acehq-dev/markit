@@ -7,6 +7,8 @@
 mod mkbp;
 #[path = "fixtures/mknp.rs"]
 mod mknp;
+#[path = "fixtures/mkwp.rs"]
+mod mkwp;
 
 use markit::{Flavor, RenderedBlock, StreamRenderer};
 use serde_json::Value;
@@ -192,48 +194,6 @@ fn html_of(blocks: &[Arc<RenderedBlock>]) -> String {
     blocks.iter().map(|block| block.html.as_str()).collect()
 }
 
-fn word(bytes: &[u8], at: &mut usize) -> usize {
-    let value = u32::from_le_bytes(bytes[*at..*at + 4].try_into().unwrap()) as usize;
-    *at += 4;
-    value
-}
-
-/// Applies a patch the way `render-core.js` and the page do: the worker holds
-/// only the HTML it decoded `last`. Code payloads are only skipped: the web
-/// tests check those.
-fn apply_web(host: &mut Vec<String>, last: &mut String, bytes: &[u8]) {
-    let mut at = 4;
-    assert_eq!(word(bytes, &mut at), 2);
-    let replace_from = word(bytes, &mut at);
-    at += 12;
-    let count = word(bytes, &mut at);
-    host.truncate(replace_from);
-    let before = last.clone();
-    for _ in 0..count {
-        let keep = word(bytes, &mut at);
-        let len = word(bytes, &mut at);
-        let kept: Vec<u16> = match keep {
-            0 => Vec::new(),
-            _ => before.encode_utf16().collect(),
-        };
-        let html = std::str::from_utf8(&bytes[at..at + len]).unwrap();
-        *last = String::from_utf16(&kept[..keep]).unwrap() + html;
-        host.push(last.clone());
-        at += len;
-        for _ in 0..word(bytes, &mut at) {
-            let flags = word(bytes, &mut at);
-            at += 8;
-            for _ in 0..1 + usize::from(flags & 4 != 0) + usize::from(flags & 1 != 0) {
-                at += word(bytes, &mut at);
-            }
-            for _ in 0..1 + usize::from(flags & 8 != 0) {
-                at += 4 * word(bytes, &mut at);
-            }
-        }
-    }
-    assert_eq!(at, bytes.len());
-}
-
 fn check(seed: u64, document: fn(&mut Random) -> String) -> usize {
     let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let text = document(&mut random);
@@ -243,7 +203,6 @@ fn check(seed: u64, document: fn(&mut Random) -> String) -> usize {
     let mut native = StreamRenderer::new_native().with_flavor(flavor);
     let mut web = StreamRenderer::new_web().with_flavor(flavor);
     let (mut both_host, mut native_host, mut web_host) = (Vec::new(), Vec::new(), Vec::new());
-    let mut worker = String::new();
     let mut source = String::new();
     let mut extensions = 0;
     for part in &parts {
@@ -255,11 +214,7 @@ fn check(seed: u64, document: fn(&mut Random) -> String) -> usize {
             &mut native_host,
             &native.append_native_patch(part, false).unwrap(),
         );
-        apply_web(
-            &mut web_host,
-            &mut worker,
-            &web.append_web_patch(part, false),
-        );
+        mkwp::apply(&mut web_host, &web.append_web_patch(part, false), &source);
 
         let expected = whole(&source, StreamRenderer::new().with_flavor(flavor));
         let label = format!("seed {seed} {flavor:?} after {source:?}");
@@ -274,12 +229,10 @@ fn check(seed: u64, document: fn(&mut Random) -> String) -> usize {
             .collect();
         assert_eq!(shown, documents, "documents, {label}");
         assert_eq!(native_host, documents, "native patches, {label}");
-        let expected = whole(&source, StreamRenderer::new_web().with_flavor(flavor));
-        assert_eq!(
-            web_host.concat(),
-            html_of(&expected),
-            "web patches, {label}"
-        );
+        let expected = StreamRenderer::new_web()
+            .with_flavor(flavor)
+            .append(&source, true);
+        assert_eq!(web_host, mkwp::blocks_of(&expected), "web patches, {label}");
     }
     extensions
 }

@@ -256,12 +256,9 @@ impl StreamRenderer {
             }
             Lazy::Web if changed && self.web_block == Some(index) => {
                 self.stale_items = true;
-                let (keep_utf16, html, codes) = items.web_change(step);
                 Appended::Web(crate::web_patch::WebExtension {
                     index,
-                    keep_utf16,
-                    html,
-                    codes,
+                    change: crate::web_patch::WebChange::Items(items.web_change(step)),
                     finalized,
                     source_bytes,
                     parsed_bytes,
@@ -305,27 +302,32 @@ impl StreamRenderer {
         }
     }
 
-    fn materialize_fence(&mut self) {
+    /// Rebuild the last block as `fence` last sent it.
+    fn materialize_fence(&mut self, fence: &crate::stream_fence::OpenFence) {
         if !std::mem::take(&mut self.stale_fence) {
             return;
         }
-        if let (Some(fence), Some(last)) = (self.open_fence.as_ref(), self.blocks.last_mut()) {
-            *last = Arc::new(RenderedBlock {
-                codes: Vec::new(),
-                html: String::new(),
-                document: Some(fence.document(&self.source)),
+        if let Some(last) = self.blocks.last_mut() {
+            *last = Arc::new(if self.web {
+                fence.web_block(&self.source)
+            } else {
+                RenderedBlock {
+                    codes: Vec::new(),
+                    html: String::new(),
+                    document: Some(fence.document(&self.source)),
+                }
             });
         }
     }
 
     fn append_with(&mut self, delta: &str, finalized: bool, lazy: Lazy) -> Appended {
-        self.materialize_fence();
         self.source.push_str(delta);
         if let Some(appended) = self.append_items(finalized, lazy) {
             return appended;
         }
         if let Some(mut fence) = self.open_fence.take() {
-            if lazy == Lazy::Native && fence.continue_source(&self.source) {
+            let continues = fence.continue_source(&self.source);
+            if lazy == Lazy::Native && continues {
                 let fresh = fence.fresh;
                 let mut change = fence.native_change(&self.source);
                 if let crate::fence_doc::FenceChange::Replace(document) = &change {
@@ -348,18 +350,37 @@ impl StreamRenderer {
                     parsed_bytes: self.source.len() - self.settled,
                 };
             }
-            if lazy != Lazy::Native && fence.continue_source(&self.source) {
-                let mut codes = Vec::new();
+            let last = self.blocks.len() - 1;
+            if lazy == Lazy::Web && continues && !fence.fresh && self.web_block == Some(last) {
+                let source_bytes = self.source.len();
+                let parsed_bytes = source_bytes - self.settled;
+                let before = fence.rendered_end();
+                let change = fence.web_change(&self.source);
+                let grew = fence.rendered_end() != before;
+                self.stale_fence |= grew;
+                self.open_fence = Some(fence);
+                if !grew {
+                    return Appended::Patch(RenderPatch {
+                        replace_from: last + 1,
+                        blocks: Vec::new(),
+                        finalized,
+                        source_bytes,
+                        parsed_bytes,
+                    });
+                }
+                return Appended::Web(crate::web_patch::WebExtension {
+                    index: last,
+                    change: crate::web_patch::WebChange::Fence(change),
+                    finalized,
+                    source_bytes,
+                    parsed_bytes,
+                });
+            }
+            self.materialize_fence(&fence);
+            if lazy != Lazy::Native && continues {
                 let fresh = fence.fresh;
                 let before = fence.rendered_end();
-                let next = fence.render(
-                    &self.source,
-                    self.html_only,
-                    self.native_only,
-                    self.web,
-                    &mut codes,
-                );
-                let last = self.blocks.len() - 1;
+                let next = fence.render(&self.source, self.html_only, self.native_only, self.web);
                 // A longer fence body always changes the block. Comparing every
                 // span would make each append linear in the fence length.
                 let grew = !fresh && fence.rendered_end() != before;

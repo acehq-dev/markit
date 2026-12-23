@@ -3,6 +3,10 @@
 ## 0.4.0
 
 - A long list or table that is still being written costs only its last items on each update, not the whole list. Parsing 200 items streamed in 60-character pieces went from about 125 to 3.5 ms, and a 300-row table from about 90 to 5 ms. The updates sent to the page or app are 25 to 45 times smaller.
+- Open code sends and keeps only what is new. Streaming a 1,200-line block in 60-character pieces took the web worker 212 ms and sent the page 1,465 times the block's size in colour ranges; it now takes 3.4 ms and sends 4 times. On iOS and Android, where each update also rebuilt the whole block's document, it went from 29 to 3 ms.
+- Answers that stream at the same time each continue their own code. They used to share one place to resume from and started over at every turn: two 1,200-line blocks went from 350 to 6 ms.
+- Web: the worker hands the page only the new end of a growing list or table and the page joins it. The worker no longer keeps a second copy of the source or the last block. A source that is not an append always starts the stream over.
+- Highlighted code and formulas are cached once for the whole process, not once for each thread that rendered.
 - One footnote no longer makes every later update read the whole answer again: 66 to 4 ms for the same length of text.
 - iOS: text is drawn without a text view until it is touched, changes, or VoiceOver reads it. It looks the same, and selecting, tapping links and copying work as before. Opening 60 mixed answers went from 4.0 to 1.0 seconds of main-thread time and they keep 63 MB instead of 153 (simulator).
 - iOS: `MarkitPreparedAnswer` styles and lays out an answer on any thread for the look `MarkitInlineView.look(width:)` describes; `setDocument(_:)` then shows it.
