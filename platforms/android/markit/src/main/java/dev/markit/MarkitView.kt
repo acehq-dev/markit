@@ -1,21 +1,35 @@
 package dev.markit
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.graphics.Bitmap
-import android.text.TextUtils
 import android.text.method.LinkMovementMethod
 import android.util.AttributeSet
-import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.*
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import java.io.Closeable
+import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
+
+/** One block, or one piece of a long text block. */
+internal class Row(val docIndex: Int, val document: MarkitDocument, val start: Int, val end: Int, val kind: String) {
+    val isPane get() = kind == "code" || kind == "table"
+    private var comparedWith = WeakReference<Row>(null)
+    private var change: Int? = 0
+
+    /** [BlockChange.start] from [before], worked out once: the list and the pane inside it both ask. */
+    fun changeFrom(before: Row): Int? {
+        if (comparedWith.get() !== before) {
+            change = BlockChange.start(before.document,before.start,before.end,document,start,end)
+            comparedWith = WeakReference(before)
+        }
+        return change
+    }
+}
 
 /** Native block virtualization. Call close() when the owning screen is destroyed.
  * Image resolvers return already-authorized, decoded bytes; no network is used. */
@@ -27,7 +41,6 @@ class MarkitView @JvmOverloads constructor(context: Context, attrs: AttributeSet
     @Volatile var flavor: MarkitFlavor = MarkitFlavor.DEFAULT
         set(value) { if (field != value) { field = value; lastRequested = null } }
     var onError: (Throwable) -> Unit = {}
-    private data class Row(val docIndex: Int, val document: MarkitDocument, val start: Int, val end: Int, val kind: String)
     private data class Job(val source: String, val finalized: Boolean, val revision: Long)
     private val rows = mutableListOf<Row>()
     private val documents = mutableListOf<MarkitDocument>()
@@ -39,7 +52,11 @@ class MarkitView @JvmOverloads constructor(context: Context, attrs: AttributeSet
     private val parsedDocuments = mutableListOf<MarkitDocument>()
     private var previous = ""; private var stream: MarkitStream? = null
     private var dirty = Int.MAX_VALUE
-    companion object { private val pool = Executors.newFixedThreadPool(2) }
+    private companion object {
+        val pool = Executors.newFixedThreadPool(2)
+        /** Marks a row whose content moved on, as opposed to one that needs restyling from the top. */
+        val UPDATE = Any()
+    }
     init { layoutManager = LinearLayoutManager(context); adapter = blockAdapter; itemAnimator = null }
 
     fun render(source: String, finalized: Boolean = true) {
@@ -61,8 +78,10 @@ class MarkitView @JvmOverloads constructor(context: Context, attrs: AttributeSet
                     if (closed) return
                     if (stream == null || stream!!.flavor != flavor || !job.source.startsWith(previous)) { stream?.close(); stream = MarkitStream(flavor); previous = ""; parsedDocuments.clear() }
                     val result = stream!!.append(job.source.substring(previous.length),job.finalized)
+                    for (document in result.documents) document.index
                     parsedDocuments.subList(result.replaceFrom,parsedDocuments.size).clear(); parsedDocuments.addAll(result.documents)
-                    previous = job.source; Pair(result,parsedDocuments.toList())
+                    previous = job.source
+                    Pair(result,parsedDocuments.toList()).also { if (job.finalized) finish() }
                 }
                 post {
                     if (closed || lastRequested == null) return@post
@@ -73,13 +92,15 @@ class MarkitView @JvmOverloads constructor(context: Context, attrs: AttributeSet
             } catch (error: Throwable) { post { if (!closed && job.revision == revision) onError(error) } }
         }
     }
+    /** Most answers never change again; one that does is parsed again from the start. */
+    private fun finish() { stream?.close(); stream = null; previous = ""; parsedDocuments.clear() }
     fun setDocument(document: MarkitDocument) {
         check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { "Call setDocument on the UI thread" }
         revision++; lastRequested = null; documents.clear(); documents.add(document); dirty = Int.MAX_VALUE; display(0)
     }
     private fun display(changedFrom: Int) {
-        val first = rows.indexOfFirst { it.docIndex >= changedFrom }.let { if (it < 0) rows.size else it }
-        val removed = rows.size - first
+        var first = rows.indexOfFirst { it.docIndex >= changedFrom }.let { if (it < 0) rows.size else it }
+        val replaced = rows.subList(first,rows.size).toList()
         rows.subList(first,rows.size).clear()
         for (index in changedFrom until documents.size) {
             val document = documents[index]
@@ -98,80 +119,52 @@ class MarkitView @JvmOverloads constructor(context: Context, attrs: AttributeSet
                 }
             }
         }
-        if (removed > 0) blockAdapter.notifyItemRangeRemoved(first,removed)
-        if (rows.size > first) blockAdapter.notifyItemRangeInserted(first,rows.size-first)
+        // Rows that look the same keep their views; the rest update in the views they have.
+        var same = 0
+        while (same < replaced.size && first < rows.size && looksSame(replaced[same],rows[first])) { same++; first++ }
+        val changed = minOf(replaced.size - same, rows.size - first)
+        if (changed > 0) blockAdapter.notifyItemRangeChanged(first,changed,UPDATE)
+        val removed = replaced.size - same - changed
+        if (removed > 0) blockAdapter.notifyItemRangeRemoved(first + changed,removed)
+        if (rows.size > first + changed) blockAdapter.notifyItemRangeInserted(first + changed,rows.size - first - changed)
     }
+    /** A row with images is asked for again on every update: the host may have loaded one by now. */
+    private fun looksSame(old: Row, new: Row) = old.docIndex == new.docIndex && old.kind == new.kind && new.changeFrom(old) == null &&
+        (resolveImage == null || new.document.index.touching(new.start,new.end).none { it.kind == "image" })
     private inner class Blocks : Adapter<Holder>() {
         override fun getItemCount() = rows.size
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(context.dp(12),context.dp(8),context.dp(12),context.dp(8))
-            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        })
-        override fun onBindViewHolder(holder: Holder, position: Int) {
-            val root = holder.root; root.removeAllViews(); val row = rows[position]
-            val inset = if (row.kind == "code" || row.kind == "table") row.document.spans.filter { (it.kind == "list_item" || it.kind == "quote") && it.start <= row.start && it.end >= row.end }.maxOfOrNull { it.number("depth") } ?: 0 else 0
-            root.setPadding(context.dp(12 + inset*16),context.dp(8),context.dp(12),context.dp(8))
-            if (row.kind == "code" || row.kind == "table") {
-                root.addView(rowsPane(row)); return
+        override fun getItemViewType(position: Int) = if (rows[position].isPane) 1 else 0
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val root = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
             }
-            val text = TextView(context); text.setTextColor(context.ink()); text.textSize = 16f
-            text.text = styled(row.document,row.start,row.end,context,onLink,onReference)
-            enableSourceCopy(text); text.movementMethod = LinkMovementMethod.getInstance()
-            root.addView(text)
-            for (span in row.document.spans.filter { it.kind == "image" && it.start < row.end && it.end > row.start }) {
-                resolveImage?.invoke(span.string("url"))?.let { bitmap -> root.addView(ImageView(context).apply {
-                    setImageBitmap(bitmap); adjustViewBounds = true; maxHeight = context.dp(320); scaleType = ImageView.ScaleType.FIT_CENTER
-                    contentDescription = row.document.text.substring(span.start,span.end)
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,context.dp(240))) }
+            val body = if (viewType == 1) RowsPane(context,{ onLink(it) },{ onReference(it) }) else TextView(context).apply {
+                textSize = 16f; enableSourceCopy(this); movementMethod = LinkMovementMethod.getInstance()
             }
+            root.addView(body)
+            return Holder(root,body)
         }
+        override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) = bind(holder,rows[position],inPlace = payloads.isNotEmpty())
+        override fun onBindViewHolder(holder: Holder, position: Int) = bind(holder,rows[position],inPlace = false)
     }
-    private class Holder(val root: LinearLayout) : ViewHolder(root)
-    private fun rowsPane(row: Row): LinearLayout {
-        val pane = LinearLayout(context); pane.orientation = LinearLayout.VERTICAL
-        val table = row.kind == "table"
-        val header = LinearLayout(context); header.gravity = Gravity.CENTER_VERTICAL
-        val meta = row.document.spans.firstOrNull { it.kind == "code_metadata" && it.start == row.start }
-        val label = TextView(context); label.textSize = 12f; label.setTextColor(context.ink()); label.maxLines = 1; label.ellipsize = TextUtils.TruncateAt.START
-        label.text = if (table) "Table" else meta?.string("file")?.ifEmpty { null } ?: row.document.spans.firstOrNull { it.kind == "code_block" && it.start == row.start }?.string("language") ?: "Code"
-        header.addView(label, LinearLayout.LayoutParams(0,context.dp(40),1f))
-        val copy = Button(context); copy.text = "Copy"; copy.contentDescription = if (table) "Copy table" else "Copy code"
-        copy.setOnClickListener { (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Code",row.document.source(row.start,row.end))); copy.text = "Copied" }
-        header.addView(copy); pane.addView(header)
-        val cells = row.document.spans.filter { it.kind == "table_cell" && it.start >= row.start && it.end <= row.end }.groupBy { it.number("row") }.toSortedMap().values.map { it.sortedBy { cell -> cell.number("column") } }
-        val lines = mutableListOf<Pair<Int,Int>>()
-        if (!table) {
-            var at = row.start
-            while (at < row.end) { val newline = row.document.text.indexOf('\n',at).let { if (it < 0 || it >= row.end) row.end else it }; lines.add(Pair(at,newline)); at = newline + 1 }
+    private class Holder(val root: LinearLayout, val body: View) : ViewHolder(root)
+    private fun bind(holder: Holder, row: Row, inPlace: Boolean) {
+        val root = holder.root
+        val inset = if (row.isPane) row.document.index.touching(row.start,row.end).filter { (it.kind == "list_item" || it.kind == "quote") && it.start <= row.start && it.end >= row.end }.maxOfOrNull { it.number("depth") } ?: 0 else 0
+        root.setPadding(context.dp(12 + inset*16),context.dp(8),context.dp(12),context.dp(8))
+        if (holder.body is RowsPane) { holder.body.show(row,this@MarkitView.width - context.dp(24),inPlace); return }
+        val text = holder.body as TextView
+        text.setTextColor(context.ink())
+        text.text = styled(row.document,row.start,row.end,context,onLink,onReference)
+        while (root.childCount > 1) root.removeViewAt(1)
+        for (span in row.document.index.touching(row.start,row.end)) {
+            if (span.kind != "image") continue
+            resolveImage?.invoke(span.string("url"))?.let { bitmap -> root.addView(ImageView(context).apply {
+                setImageBitmap(bitmap); adjustViewBounds = true; maxHeight = context.dp(320); scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = row.document.text.substring(span.start,span.end)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,context.dp(240))) }
         }
-        val count = if (table) cells.size else lines.size
-        val rowHeight = context.dp(if (table) 48 else (22 * resources.configuration.fontScale).toInt())
-        val width = maxOf(this@MarkitView.width - context.dp(24), if (table) (cells.firstOrNull()?.size ?: 1) * context.dp(160) else context.dp(minOf(12000,(lines.maxOfOrNull { it.second - it.first } ?: 0)*8+64)))
-        val inner = RecyclerView(context); inner.layoutManager = LinearLayoutManager(context); inner.itemAnimator = null
-        inner.contentDescription = if (table) "Markdown table" else "Source code"
-        inner.adapter = object : Adapter<Holder>() {
-            override fun getItemCount() = count
-            override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutParams = LayoutParams(width,rowHeight) })
-            override fun onBindViewHolder(holder: Holder, position: Int) {
-                holder.root.removeAllViews()
-                if (table) {
-                    for (cell in cells[position]) {
-                        val text = TextView(context); text.setTextColor(context.ink()); text.textSize = 13f; text.maxLines = 2; text.setPadding(context.dp(8),0,context.dp(8),0)
-                        text.text = styled(row.document,cell.start,cell.end,context,onLink,onReference)
-                        text.gravity = when(cell.string("alignment")) { "right" -> Gravity.END; "center" -> Gravity.CENTER; else -> Gravity.START }
-                        holder.root.addView(text,LinearLayout.LayoutParams(context.dp(160),rowHeight))
-                    }
-                } else {
-                    val number = TextView(context); number.text = (position+1).toString(); number.textSize = 11f; number.gravity = Gravity.END; number.setTextColor(context.ink())
-                    holder.root.addView(number,LinearLayout.LayoutParams(context.dp(40),rowHeight))
-                    val text = TextView(context); text.setTextColor(context.ink()); text.setSingleLine(true); text.setPadding(context.dp(12),0,0,0)
-                    text.text = styled(row.document,lines[position].first,lines[position].second,context,onLink,onReference)
-                    holder.root.addView(text,LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,rowHeight))
-                }
-            }
-        }
-        val scroll = HorizontalScrollView(context); scroll.addView(inner,ViewGroup.LayoutParams(width,minOf(context.dp(320),maxOf(rowHeight,count*rowHeight))))
-        pane.addView(scroll); return pane
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig); blockAdapter.notifyItemRangeChanged(0,rows.size)

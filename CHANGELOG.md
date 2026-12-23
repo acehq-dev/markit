@@ -11,6 +11,12 @@
 - Web: a moving caret no longer re-reads the selection for every renderer on the page.
 - Web: `render` resolves with `changed_from`, the first top-level block the frame may have changed, so a host can limit its own work to those blocks.
 - Web: `codeRendering: 'webgpu'` draws again; it measured rows that were not on the page and always fell back.
+- iOS: an update draws only the lines, cells and rows after the first change. Text, code, lists and tables that did not change keep their views, layout and scroll position.
+- iOS: spans take 32 bytes instead of a dictionary each. `MarkitSpan.pngData` returns a formula's image without going through base64.
+- iOS: a text view becomes selectable when it is first touched or read by assistive technology, so opening an answer no longer sets up selection for every block.
+- iOS and Android: a finished answer lets go of its parser. A later `render` parses the whole source again.
+- Android: rows that look the same keep their views and changed rows update in the views they have, so a growing code block or table keeps its place; every update rebuilt them.
+- Android: a code line or table cell looks up only the spans over it, instead of every span in the answer.
 
 ## 0.2.2
 

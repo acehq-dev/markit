@@ -15,6 +15,7 @@ data class MarkitSpan(val start: Int, val end: Int, val kind: String, val fields
 }
 data class MarkitBlock(val start: Int, val end: Int, val kind: String)
 data class MarkitDocument(val version: Int, val text: String, val spans: List<MarkitSpan>, val blocks: List<MarkitBlock>) {
+    internal val index by lazy(LazyThreadSafetyMode.PUBLICATION) { SpanIndex(spans) }
     fun source(start: Int = 0, end: Int = text.length): String {
         require(start >= 0 && end >= start && end <= text.length)
         val output = StringBuilder(); var at = start

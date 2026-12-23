@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
@@ -13,11 +14,26 @@ import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.*
 import android.util.Base64
+import android.util.LruCache
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.widget.TextView
+import java.util.concurrent.ConcurrentHashMap
+
+/** Parsed once per colour: a long file has eight colours and thousands of runs. */
+private val syntaxColours = ConcurrentHashMap<String, Int>()
+private fun syntaxColour(name: String): Int = syntaxColours[name] ?: Color.parseColor(name).also { if (syntaxColours.size < 256) syntaxColours[name] = it }
+
+/** Decoded formulas, by their image, so an update to a paragraph does not decode its formulas again. */
+private val mathImages = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: Bitmap) = value.byteCount + key.length
+}
+private fun mathImage(png: String): Bitmap? = mathImages.get(png) ?: run {
+    val bytes = Base64.decode(png, Base64.DEFAULT)
+    BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.also { mathImages.put(png,it) }
+}
 
 internal class MathSpan(drawable: android.graphics.drawable.Drawable, val raw: String) : ImageSpan(drawable, ALIGN_BASELINE)
 internal fun Context.dp(value: Int): Int = (resources.displayMetrics.density * value).toInt()
@@ -25,7 +41,7 @@ internal fun Context.ink(): Int = if (resources.configuration.uiMode and Configu
 internal fun styled(document: MarkitDocument, start: Int, end: Int, context: Context, onLink: (String) -> Unit, onReference: (MarkitReference) -> Unit): SpannableString {
     val output = SpannableString(document.text.substring(start, end))
     val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    for (span in document.spans) {
+    for (span in document.index.touching(start,end)) {
         val from = maxOf(start, span.start) - start; val to = minOf(end, span.end) - start
         if (from >= to) continue
         fun apply(value: Any) { output.setSpan(value, from, to, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE) }
@@ -35,7 +51,7 @@ internal fun styled(document: MarkitDocument, start: Int, end: Int, context: Con
             "emphasis" -> apply(StyleSpan(Typeface.ITALIC))
             "strikethrough" -> apply(StrikethroughSpan())
             "code", "code_block", "table" -> { apply(TypefaceSpan("monospace")); apply(AbsoluteSizeSpan(13,true)) }
-            "syntax" -> apply(ForegroundColorSpan(Color.parseColor(span.string(if (dark) "dark" else "light"))))
+            "syntax" -> apply(ForegroundColorSpan(syntaxColour(span.string(if (dark) "dark" else "light"))))
             "quote" -> { apply(QuoteSpan(context.ink())); apply(LeadingMarginSpan.Standard(context.dp(12))) }
             "list_item" -> apply(LeadingMarginSpan.Standard(context.dp(12)))
             "diff" -> when(span.string("change")) {
@@ -44,8 +60,7 @@ internal fun styled(document: MarkitDocument, start: Int, end: Int, context: Con
             "link" -> apply(object : ClickableSpan() { override fun onClick(widget: View) { onLink(span.string("url")) } })
             "reference" -> apply(object : ClickableSpan() { override fun onClick(widget: View) { onReference(MarkitReference(span.string("reference_kind"), span.string("target"))) } })
             "math" -> {
-                val bytes = Base64.decode(span.string("png"), Base64.DEFAULT)
-                val bitmap = BitmapFactory.decodeByteArray(bytes,0,bytes.size) ?: continue
+                val bitmap = mathImage(span.string("png")) ?: continue
                 val drawable = BitmapDrawable(context.resources,bitmap)
                 drawable.setTint(context.ink())
                 val width = maxOf(1, span.number("width") / 2); val height = maxOf(1, span.number("height") / 2)
