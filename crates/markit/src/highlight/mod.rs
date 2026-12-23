@@ -8,6 +8,7 @@
 //! rendered inside Markdown keep a smaller budget ([`FENCE_RUNS`],
 //! [`FENCE_SOURCE`]) because the HTML and JSON stream modes rebuild a
 //! fence's whole output on every append.
+use crate::cache::{Cache, Shared};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
@@ -42,8 +43,8 @@ pub(crate) const MAX_RUNS: usize = 1 << 22;
 /// every append, so their per-append cost grows with coloured runs.
 pub(crate) const FENCE_RUNS: usize = 8192;
 pub(crate) const FENCE_SOURCE: usize = 1024 * 1024;
-/// Results with more runs are not memoized as tokens or packed words: they
-/// are rebuilt from runs on demand instead of doubling retained memory.
+/// Results with more runs are not memoized as tokens: they are rebuilt from
+/// runs on demand instead of doubling retained memory.
 const MEMO_RUNS: usize = 16 * 1024;
 /// Largest cold result kept for append-only rescans and the shared cache.
 const RETAINED_SOURCE: usize = 1024 * 1024;
@@ -61,9 +62,11 @@ pub struct HighlightedCode {
     pub tokens: Vec<CodeToken>,
 }
 thread_local! {
+    /// The last source, for hosts that highlight growing text without a stream.
     static APPEND_SCAN: RefCell<Option<(String, Arc<LexedCode>)>> = const { RefCell::new(None) };
-    static CACHE: RefCell<crate::cache::Cache<(String, String), Arc<LexedCode>>> = RefCell::new(crate::cache::Cache::new(4 * 1024 * 1024));
 }
+static CACHE: Shared<Cache<(String, String), Arc<LexedCode>>> =
+    Shared::new(Cache::new(4 * 1024 * 1024));
 
 // Byte offsets share the caller's source. Materialize owned tokens only for
 // callers of the original token API; native spans and Wasm ranges skip them.
@@ -78,7 +81,6 @@ struct LexedCode {
     ascii: bool,
     runs: Vec<Run>,
     tokens: OnceLock<Arc<HighlightedCode>>,
-    packed: OnceLock<Vec<u32>>,
 }
 
 impl LexedCode {
@@ -100,6 +102,42 @@ impl LexedCode {
         })
     }
 
+    /// Within the budget of a fence inside rendered Markdown.
+    fn fits_fence(&self) -> bool {
+        !self.plain && self.runs.len() <= FENCE_RUNS
+    }
+
+    /// Everything [`highlight_packed`] returns.
+    fn packed_words(&self, code: &str) -> Vec<u32> {
+        let language_units = utf16_len(&self.language);
+        let mut words = Vec::with_capacity(3 + language_units + self.runs.len() * 3);
+        words.extend([1, u32::from(self.plain), language_units as u32]);
+        words.extend(self.language.encode_utf16().map(u32::from));
+        self.pack_runs(code, (0, 0, 0), &mut words);
+        words
+    }
+
+    /// End, light and dark of every run after the first `runs`, which end at
+    /// byte `start` and UTF-16 offset `offset`.
+    fn pack_runs(
+        &self,
+        code: &str,
+        (runs, mut start, mut offset): (usize, usize, usize),
+        words: &mut Vec<u32>,
+    ) {
+        for run in &self.runs[runs..] {
+            let end = run.end();
+            offset += if self.ascii {
+                end - start
+            } else {
+                utf16_len(&code[start..end])
+            };
+            start = end;
+            let (light, dark) = run.tone.rgb();
+            words.extend([offset as u32, light, dark]);
+        }
+    }
+
     fn plain(code: &str, language: &str) -> Self {
         LexedCode {
             checkpoint: Checkpoint::default(),
@@ -112,14 +150,18 @@ impl LexedCode {
                 tone: Tone::Plain,
             }],
             tokens: OnceLock::new(),
-            packed: OnceLock::new(),
         }
     }
 }
 
 /// `previous` is the checkpoint of a scan of a prefix of `code` and that
 /// scan's runs, already truncated to the checkpoint.
-fn scan_from(code: &str, language: &str, previous: Option<(Checkpoint, Vec<Run>)>) -> LexedCode {
+fn scan_from(
+    code: &str,
+    language: &str,
+    ascii: bool,
+    previous: Option<(Checkpoint, Vec<Run>)>,
+) -> LexedCode {
     let profile = match language::profile(language) {
         Some(profile) if code.len() <= MAX_SOURCE => profile,
         _ => return LexedCode::plain(code, language),
@@ -130,10 +172,107 @@ fn scan_from(code: &str, language: &str, previous: Option<(Checkpoint, Vec<Run>)
         language: language.into(),
         plain: false,
         sticky: false,
-        ascii: code.is_ascii(),
+        ascii,
         runs: scanned.runs,
         tokens: OnceLock::new(),
-        packed: OnceLock::new(),
+    }
+}
+
+/// The result for `code`, whose first `len` bytes gave `old`. Only text after
+/// the checkpoint is scanned. A unique `old` donates its runs.
+fn extend(old: Arc<LexedCode>, len: usize, code: &str) -> Arc<LexedCode> {
+    if old.sticky {
+        return Arc::new(LexedCode::plain(code, &old.language));
+    }
+    let checkpoint = old.checkpoint;
+    let ascii = old.ascii && code.as_bytes()[len..].is_ascii();
+    let (language, runs) = match Arc::try_unwrap(old) {
+        Ok(mut owned) => {
+            owned.runs.truncate(checkpoint.runs);
+            (owned.language, owned.runs)
+        }
+        Err(shared) => (
+            shared.language.clone(),
+            shared.runs[..checkpoint.runs].to_vec(),
+        ),
+    };
+    Arc::new(scan_from(code, &language, ascii, Some((checkpoint, runs))))
+}
+
+/// Lexer state of one source that only grows, owned by whatever grows it. Each
+/// stream continues its own, so streams that take turns on a thread, or one
+/// that moves between threads, never start over.
+#[derive(Default)]
+pub(crate) struct GrowingLex {
+    lexed: Option<Arc<LexedCode>>,
+    len: usize,
+    /// Runs already final, and the byte and UTF-16 offset they end at.
+    settled: (usize, usize, usize),
+}
+
+/// Words that follow the first `keep` words a host already has.
+pub(crate) struct WordChange {
+    pub keep: usize,
+    pub words: Vec<u32>,
+}
+
+impl GrowingLex {
+    /// Lex `code`, which starts with the code of the last call, and return how
+    /// many leading runs that call already gave.
+    fn step(&mut self, code: &str, language: &str) -> (Arc<LexedCode>, usize) {
+        let (lexed, kept) = match self.lexed.take() {
+            None => (lex(code, language), 0),
+            Some(old) if old.sticky => (extend(old, self.len, code), 0),
+            Some(old) if self.len == code.len() => {
+                let runs = old.runs.len();
+                (old, runs)
+            }
+            Some(old) => {
+                let kept = old.checkpoint.runs;
+                let lexed = extend(old, self.len, code);
+                let kept = if lexed.sticky { 0 } else { kept };
+                (lexed, kept)
+            }
+        };
+        self.len = code.len();
+        self.lexed = Some(lexed.clone());
+        (lexed, kept)
+    }
+
+    /// [`lex_runs`] for a fence that only grows.
+    pub(crate) fn runs(&mut self, code: &str, language: &str) -> LexRuns {
+        let lexed = (code.len() <= FENCE_SOURCE).then(|| self.step(code, language).0);
+        fence_runs(code, language, lexed.filter(|lexed| lexed.fits_fence()))
+    }
+
+    /// [`highlight_packed`] of `code` as a change from the last call.
+    pub(crate) fn packed(&mut self, code: &str, language: &str) -> WordChange {
+        let (lexed, kept) = self.step(code, language);
+        if kept < self.settled.0 {
+            self.settled = (0, 0, 0);
+        }
+        let (runs, byte, units) = self.settled;
+        if kept > runs {
+            let end = lexed.runs[kept - 1].end();
+            let grown = if lexed.ascii {
+                end - byte
+            } else {
+                utf16_len(&code[byte..end])
+            };
+            self.settled = (kept, end, units + grown);
+        }
+        if kept == 0 {
+            return WordChange {
+                keep: 0,
+                words: lexed.packed_words(code),
+            };
+        }
+        let mut words = Vec::with_capacity((lexed.runs.len() - kept) * 3);
+        lexed.pack_runs(code, self.settled, &mut words);
+        WordChange {
+            keep: 3 + utf16_len(&lexed.language) + kept * 3,
+            words,
+        }
     }
 }
 
@@ -153,23 +292,10 @@ fn lex(code: &str, language: &str) -> Arc<LexedCode> {
             return Some(old.clone());
         }
         let (mut source, old) = slot.take()?;
-        let result = Arc::new(if old.sticky {
-            LexedCode::plain(code, language)
-        } else {
-            // `extended` scans only the new suffix. Those prefixes are not
-            // inserted into the shared cache: a streaming fence would
-            // otherwise copy the whole source on every line and evict useful
-            // entries. A unique previous result donates its runs.
-            let checkpoint = old.checkpoint;
-            let runs = match Arc::try_unwrap(old) {
-                Ok(mut owned) => {
-                    owned.runs.truncate(checkpoint.runs);
-                    owned.runs
-                }
-                Err(shared) => shared.runs[..checkpoint.runs].to_vec(),
-            };
-            scan_from(code, language, Some((checkpoint, runs)))
-        });
+        // Prefixes of growing code are not inserted into the shared cache:
+        // that would copy the whole source on every line and evict useful
+        // entries.
+        let result = extend(old, source.len(), code);
         source.push_str(&code[source.len()..]);
         *slot = Some((source, result.clone()));
         Some(result)
@@ -177,14 +303,13 @@ fn lex(code: &str, language: &str) -> Arc<LexedCode> {
     if let Some(result) = hot {
         return result;
     }
-    if let Some(cached) = CACHE.with(|cache| {
-        cache
-            .borrow_mut()
-            .get_by(&(language, code), |key| key.0 == language && key.1 == code)
-    }) {
+    let cached = CACHE
+        .lock()
+        .get_by(&(language, code), |key| key.0 == language && key.1 == code);
+    if let Some(cached) = cached {
         return cached;
     }
-    let result = Arc::new(scan_from(code, language, None));
+    let result = Arc::new(scan_from(code, language, code.is_ascii(), None));
     let store = code.len() <= RETAINED_SOURCE;
     APPEND_SCAN.with(|slot| {
         *slot.borrow_mut() = store.then(|| (code.to_owned(), result.clone()));
@@ -192,13 +317,8 @@ fn lex(code: &str, language: &str) -> Arc<LexedCode> {
     if store {
         // Reserve the budget for lazy token materialization as well as compact runs.
         let weight = language.len() + code.len() * 2 + result.runs.len() * 128;
-        CACHE.with(|cache| {
-            cache.borrow_mut().insert(
-                (language.to_owned(), code.to_owned()),
-                result.clone(),
-                weight,
-            )
-        });
+        let key = (language.to_owned(), code.to_owned());
+        CACHE.lock().insert(key, result.clone(), weight);
     }
     result
 }
@@ -209,8 +329,7 @@ fn lex_fence(code: &str, language: &str) -> Option<Arc<LexedCode>> {
     if code.len() > FENCE_SOURCE {
         return None;
     }
-    let lexed = lex(code, language);
-    (!lexed.plain && lexed.runs.len() <= FENCE_RUNS).then_some(lexed)
+    Some(lex(code, language)).filter(|lexed| lexed.fits_fence())
 }
 
 /// Compact runs for one source. `stable_byte` is a line boundary: every run
@@ -249,7 +368,11 @@ impl LexRuns {
 
 /// Runs for a fence inside rendered Markdown, with the fence budget applied.
 pub(crate) fn lex_runs(code: &str, language: &str) -> LexRuns {
-    let Some(lexed) = lex_fence(code, language) else {
+    fence_runs(code, language, lex_fence(code, language))
+}
+
+fn fence_runs(code: &str, language: &str, lexed: Option<Arc<LexedCode>>) -> LexRuns {
+    let Some(lexed) = lexed else {
         let language = language::canonical_language(language);
         return LexRuns {
             plain: true,
@@ -333,20 +456,5 @@ pub fn highlight(code: &str, language: &str) -> Arc<HighlightedCode> {
 /// Sources up to 8 MiB are coloured in full (3 words per run).
 pub fn highlight_packed(code: &str, language: &str) -> Vec<u32> {
     let lexed = lex(code, language);
-    let build = || {
-        let language_units = lexed.language.encode_utf16().count();
-        let mut words = Vec::with_capacity(3 + language_units + lexed.runs.len() * 3);
-        words.extend([1, u32::from(lexed.plain), language_units as u32]);
-        words.extend(lexed.language.encode_utf16().map(u32::from));
-        for (_, offset, tone) in lexed.utf16_ends(code) {
-            let (light, dark) = tone.rgb();
-            words.extend([offset as u32, light, dark]);
-        }
-        words
-    };
-    if lexed.runs.len() > MEMO_RUNS {
-        return build();
-    }
-    // A repeated file copies the retained words instead of walking runs.
-    lexed.packed.get_or_init(build).clone()
+    lexed.packed_words(code)
 }

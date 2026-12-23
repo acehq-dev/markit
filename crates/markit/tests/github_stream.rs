@@ -139,3 +139,17 @@ fn a_reset_keeps_the_flavour_and_switching_flavour_starts_over() {
     let patch = stream.append("@octocat\n", true);
     assert!(!patch.blocks[0].html.contains("mk-mention"));
 }
+
+#[test]
+fn a_formula_after_a_loose_backtick_never_shows_its_placeholder() {
+    for (source, shown) in [
+        ("an open `tick and $$x", "an open `tick and $$x"),
+        ("`code`$x$", "code\u{fffc}"),
+        ("`$$", "`$$"),
+    ] {
+        for flavor in [Flavor::Default, Flavor::Agent] {
+            assert_eq!(parse_with(source, flavor).text.trim_end(), shown);
+            assert!(!render_html_with(source, flavor).contains("MARKITMATH"));
+        }
+    }
+}

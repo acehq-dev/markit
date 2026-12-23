@@ -15,7 +15,7 @@ final class InlineDiagramBlockView: InlineBlockView {
 
     override init(host: any InlineBlockHost, document: MarkitDocument, plan: InlineBlockPlan) {
         super.init(host: host, document: document, plan: plan)
-        let fallback = InlineCodeBlockView(host: self, document: document, plan: plan)
+        let fallback = InlineCodeBlockView(host: self, document: document, plan: plan, prepared: nil)
         addSubview(fallback)
         self.fallback = fallback
         contentDidChange(from: 0)

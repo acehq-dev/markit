@@ -83,10 +83,12 @@ test('streamed code fences grow in place and match a fresh render', async ({ pag
     const { MarkitRenderer } = await import('/index.js');
     const make = () => { const element = document.createElement('div'); document.body.append(element); return [element, new MarkitRenderer(element)]; };
     const source = 'Intro\n\n```ts title="a.ts"\n' + Array.from({ length: 40 }, (_, i) => i === 20 ? '/* opens a comment' : i === 25 ? 'closes it */ const s = "😀";' : `const v${i} = ${i}; // line`).join('\n') +
-      '\n```\n\n```diff\n--- a\n+++ b\n-old line\n+new line\n context\n```\n\nAfter.\n';
+      '\n```\n\n```diff\n--- a\n+++ b\n@@ -1,20 +1,20 @@\n' + '-old line\n+new "line" 😀\n context\n'.repeat(12) + '```\n\nAfter.\n';
     const [streamed, live] = make();
     let kept = 0, fence;
     for (let at = 3; at < source.length; at += 3) {
+      // Every other update is answered before the one ahead of it is drawn.
+      if (at % 2) live.render(source.slice(0, at - 1), { finalized: false });
       await live.render(source.slice(0, at), { finalized: false });
       const current = streamed.querySelector('.mk-codeblock code');
       if (current && fence === current) kept++;

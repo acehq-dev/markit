@@ -1,10 +1,9 @@
+use crate::cache::{Cache, Shared};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use latex_rust::{BoxContent, Dim, MathBox, MathFont, MathStyle, SvgOptions};
 use serde::{Deserialize, Serialize};
 use std::{
     borrow::Cow,
-    cell::{OnceCell, RefCell},
-    rc::Rc,
     sync::{Arc, OnceLock},
 };
 
@@ -16,10 +15,8 @@ pub struct MathVisual {
     pub height: u32,
 }
 static FONT: OnceLock<MathFont> = OnceLock::new();
-thread_local! {
-    static CACHE: RefCell<crate::cache::Cache<(String, bool), Rc<CachedFormula>>> =
-        RefCell::new(crate::cache::Cache::new(4 * 1024 * 1024));
-}
+static CACHE: Shared<Cache<(String, bool), Arc<CachedFormula>>> =
+    Shared::new(Cache::new(4 * 1024 * 1024));
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum MathOutput {
@@ -43,13 +40,13 @@ pub(crate) fn render_pixels(tex: &str, display: bool) -> Option<Arc<MathVisual>>
 }
 
 // Layouts are immutable. Each output, including a failed output, is derived at
-// most once while the formula is resident in the thread's bounded cache.
+// most once while the formula is resident in the bounded cache.
 struct CachedFormula {
     tree: Option<MathBox>,
     layout_weight: usize,
-    svg: OnceCell<Option<Arc<MathVisual>>>,
-    pixels: OnceCell<Option<Arc<MathVisual>>>,
-    both: OnceCell<Option<Arc<MathVisual>>>,
+    svg: OnceLock<Option<Arc<MathVisual>>>,
+    pixels: OnceLock<Option<Arc<MathVisual>>>,
+    both: OnceLock<Option<Arc<MathVisual>>>,
 }
 
 impl CachedFormula {
@@ -108,12 +105,8 @@ fn render_visual(tex: &str, display: bool, output: MathOutput) -> Option<Arc<Mat
     if tex.len() > 2048 || tex.trim().is_empty() {
         return None;
     }
-    let cached = CACHE.with(|cache| {
-        cache
-            .borrow_mut()
-            .get_by(&(tex, display), |(source, style)| {
-                source == tex && *style == display
-            })
+    let cached = CACHE.lock().get_by(&(tex, display), |(source, style)| {
+        source == tex && *style == display
     });
     let is_new = cached.is_none();
     let formula = cached.unwrap_or_else(|| {
@@ -122,12 +115,12 @@ fn render_visual(tex: &str, display: bool, output: MathOutput) -> Option<Arc<Mat
             + tex.len()
             + std::mem::size_of::<CachedFormula>()
             + 128;
-        Rc::new(CachedFormula {
+        Arc::new(CachedFormula {
             tree,
             layout_weight,
-            svg: OnceCell::new(),
-            pixels: OnceCell::new(),
-            both: OnceCell::new(),
+            svg: OnceLock::new(),
+            pixels: OnceLock::new(),
+            both: OnceLock::new(),
         })
     });
     let before = formula.weight();
@@ -135,12 +128,11 @@ fn render_visual(tex: &str, display: bool, output: MathOutput) -> Option<Arc<Mat
     // Reinsert to account for newly materialized strings. Layout and outputs
     // share one eviction lifetime and one total 4 MiB budget.
     if is_new || formula.weight() != before {
-        CACHE.with(|cache| {
-            let key = (tex.to_owned(), display);
-            let mut cache = cache.borrow_mut();
-            cache.remove(&key);
-            cache.insert(key, formula.clone(), formula.weight());
-        });
+        let key = (tex.to_owned(), display);
+        let weight = formula.weight();
+        let mut cache = CACHE.lock();
+        cache.remove(&key);
+        cache.insert(key, formula, weight);
     }
     result
 }
@@ -230,12 +222,26 @@ pub(crate) struct Formula {
 pub(crate) struct Prepared<'a> {
     pub source: Cow<'a, str>,
     prefix: String,
+    /// Backticks around a placeholder: more than the text uses anywhere, so
+    /// an unmatched backtick before a formula never pairs with them.
+    ticks: String,
     pub formulas: Vec<Formula>,
     mappings: Vec<(std::ops::Range<usize>, std::ops::Range<usize>)>,
     pub unclosed: Option<usize>,
+    /// The first opener whose reading text appended later could change.
+    pub undecided: Option<usize>,
 }
 
 impl Prepared<'_> {
+    /// Inline code naming formula `number`, kept apart from backticks on
+    /// either side of it.
+    fn push_placeholder(&self, number: usize, output: &mut String) {
+        let Self { prefix, ticks, .. } = self;
+        if output.ends_with('`') {
+            output.push_str(&format!("<!--{prefix}-->"));
+        }
+        output.push_str(&format!("{ticks}{prefix}{number}{ticks}<!--{prefix}-->"));
+    }
     pub fn is_separator(&self, text: &str) -> bool {
         text.strip_prefix("<!--")
             .and_then(|text| text.strip_suffix("-->"))
@@ -274,15 +280,20 @@ pub(crate) fn prepare(source: &str) -> Prepared<'_> {
     let mut prepared = Prepared {
         source: Cow::Borrowed(source),
         prefix: "MARKITMATH".into(),
+        ticks: "`".into(),
         formulas: Vec::new(),
         mappings: Vec::new(),
         unclosed: None,
+        undecided: None,
     };
     if !source.contains('$') && !source.contains("\\(") && !source.contains("\\[") {
         return prepared;
     }
     while source.contains(&prepared.prefix) {
         prepared.prefix.push('X');
+    }
+    while source.contains(&prepared.ticks) {
+        prepared.ticks.push('`');
     }
     let mut protected = Vec::new();
     let parser = crate::parser(source);
@@ -382,6 +393,7 @@ pub(crate) fn prepare(source: &str) -> Prepared<'_> {
             };
             let key = (closing, index + tail.len());
             let mut found = None;
+            let mut rejected = false;
             let mut search = open_len;
             while !missing.contains(&key) {
                 let Some(offset) = tail[search..].find(closing) else {
@@ -409,9 +421,14 @@ pub(crate) fn prepare(source: &str) -> Prepared<'_> {
                     break;
                 }
                 if open_len == 1 {
+                    rejected = true;
                     break;
                 }
                 search = end + closing.len();
+            }
+            let read = found.map_or(tail.len(), |end| end + closing.len());
+            if !rejected && index + read == source.len() {
+                prepared.undecided.get_or_insert(index);
             }
             if let Some(end) = found {
                 let finish = end + closing.len();
@@ -422,10 +439,7 @@ pub(crate) fn prepare(source: &str) -> Prepared<'_> {
                     display,
                 });
                 let prepared_start = output.len();
-                output.push_str(&format!(
-                    "`{}{number}`<!--{}-->",
-                    prepared.prefix, prepared.prefix
-                ));
+                prepared.push_placeholder(number, &mut output);
                 prepared
                     .mappings
                     .push((prepared_start..output.len(), index..index + finish));
@@ -443,10 +457,7 @@ pub(crate) fn prepare(source: &str) -> Prepared<'_> {
                     prepared.unclosed.get_or_insert(index);
                 }
                 let prepared_start = output.len();
-                output.push_str(&format!(
-                    "`{}{number}`<!--{}-->",
-                    prepared.prefix, prepared.prefix
-                ));
+                prepared.push_placeholder(number, &mut output);
                 prepared
                     .mappings
                     .push((prepared_start..output.len(), index..index + 2));
@@ -533,7 +544,7 @@ mod parity {
                 [MathOutput::Both, MathOutput::Pixels, MathOutput::Svg],
                 [MathOutput::Pixels, MathOutput::Both, MathOutput::Svg],
             ] {
-                CACHE.with(|c| *c.borrow_mut() = crate::cache::Cache::new(4 * 1024 * 1024));
+                *CACHE.lock() = Cache::new(4 * 1024 * 1024);
                 for output in order {
                     let visual = render_visual(tex, display, output).unwrap();
                     if output != MathOutput::Pixels {
@@ -552,6 +563,9 @@ mod parity {
                 }
             }
         }
+        let here = render_svg("x^2", true).unwrap();
+        let there = std::thread::spawn(|| render_svg("x^2", true).unwrap());
+        assert!(Arc::ptr_eq(&here, &there.join().unwrap()));
         for _ in 0..3 {
             assert!(render_svg(r"\frac{", false).is_none());
             assert!(render_pixels(r"\frac{", false).is_none());

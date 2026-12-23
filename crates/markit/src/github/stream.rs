@@ -5,7 +5,7 @@
 //! until it closes, so those blocks become one rendered block: each rendered
 //! block is then well-formed HTML on its own. Top-level footnote definitions
 //! render nothing in place; the notes are drawn in a final block.
-use super::footnotes::Footnotes;
+use super::footnotes::{Footnotes, Numbers};
 use super::front::Front;
 use super::tasks::{MarkScanner, Marks};
 use pulldown_cmark::{Event, Tag};
@@ -28,23 +28,64 @@ pub(crate) type Block<'a> = (Range<usize>, Vec<Event<'a>>, Vec<Range<usize>>);
 pub(crate) struct Plan<'a> {
     pub groups: Vec<Group<'a>>,
     pub footnotes: Footnotes<'a>,
-    /// The parsed text defines a footnote: older text can depend on later.
-    pub definitions: bool,
+    /// Ranges of the top-level footnote definitions in the tail.
+    pub definitions: Vec<Range<usize>>,
+    /// A footnote is defined inside another block.
+    pub nested_definitions: bool,
+    /// The footnotes numbered by the end of each top-level block.
+    numbered: Vec<(usize, usize)>,
 }
 
-/// `blocks` are top-level blocks of the tail starting at byte `base` of
-/// `source`, each with its events and their tail-relative ranges.
-pub(crate) fn plan<'a>(
-    source: &str,
-    base: usize,
-    blocks: Vec<Block<'a>>,
-    first_task: usize,
-) -> Plan<'a> {
-    let footnotes = Footnotes::collect(blocks.iter().flat_map(|(_, events, _)| events.iter()));
+impl Plan<'_> {
+    /// The numbers given by the tail's first `end` bytes. Numbers follow the
+    /// order of first references, so later text never changes them.
+    pub(crate) fn numbers_until(&self, end: usize) -> Numbers {
+        let count = self.numbered.iter().take_while(|(at, _)| *at <= end);
+        let count = count.last().map_or(0, |(_, count)| *count);
+        let numbers = self.footnotes.numbers.iter();
+        numbers
+            .filter(|(_, number)| **number <= count)
+            .map(|(label, number)| (label.clone(), *number))
+            .collect()
+    }
+}
+
+/// What the text before the tail left for it.
+pub(crate) struct Settled<'s, 'a> {
+    /// Byte length of that text.
+    pub base: usize,
+    pub first_task: usize,
+    pub numbers: &'s Numbers,
+    /// Its footnote definitions.
+    pub definitions: Vec<Event<'a>>,
+}
+
+/// `blocks` are top-level blocks of the tail of `source`, each with its
+/// events and their tail-relative ranges.
+pub(crate) fn plan<'a>(source: &str, settled: Settled<'_, 'a>, blocks: Vec<Block<'a>>) -> Plan<'a> {
+    let Settled {
+        base, first_task, ..
+    } = settled;
+    let tail = blocks.iter().flat_map(|(_, events, _)| events.iter());
+    let events = settled.definitions.iter().chain(tail);
+    let footnotes = Footnotes::collect(settled.numbers.clone(), events);
     let definition = |event: &Event<'_>| matches!(event, Event::Start(Tag::FootnoteDefinition(_)));
-    let definitions = blocks
-        .iter()
-        .any(|(_, events, _)| events.iter().any(definition));
+    let mut definitions = Vec::new();
+    let mut nested_definitions = false;
+    let mut numbered = Vec::new();
+    let mut count = settled.numbers.len();
+    for (range, events, _) in &blocks {
+        for event in events {
+            if let Event::FootnoteReference(label) = event {
+                count = count.max(footnotes.number(label).unwrap_or(0));
+            }
+        }
+        numbered.push((range.end, count));
+        if events.first().is_some_and(definition) {
+            definitions.push(range.clone());
+        }
+        nested_definitions |= events.iter().skip(1).any(definition);
+    }
     let none = Footnotes::default();
     // Only balances raw HTML, which every flavour here reads alike.
     let mut html = Front::new(&none, Marks::default(), 0, crate::Flavor::Github);
@@ -97,6 +138,8 @@ pub(crate) fn plan<'a>(
         groups,
         footnotes,
         definitions,
+        nested_definitions,
+        numbered,
     }
 }
 

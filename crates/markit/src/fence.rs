@@ -235,19 +235,45 @@ impl DiffCursor {
 /// `kind, old + 1, new + 1` per line (0 = no number). A final line with no
 /// characters (after the last newline) has no row.
 pub fn diff_rows_packed(code: &str) -> Vec<u32> {
-    let mut cursor = DiffCursor::default();
-    let mut words = vec![0, 0];
-    for line in code.split_inclusive('\n') {
-        let row = cursor.row(line);
-        words.extend([
-            row.kind.code(),
-            row.old.map_or(0, |n| n + 1),
-            row.new.map_or(0, |n| n + 1),
-        ]);
+    GrowingDiff::default().packed(code).words
+}
+
+/// Rows of a diff that only grows. Finished lines are read once.
+#[derive(Default)]
+pub(crate) struct GrowingDiff {
+    /// State after the finished lines, the bytes they take and their count.
+    cursor: DiffCursor,
+    at: usize,
+    rows: usize,
+}
+
+impl GrowingDiff {
+    /// [`diff_rows_packed`] of `code`, which starts with the code of the last
+    /// call, without the rows finished by then. The two totals always lead.
+    pub(crate) fn packed(&mut self, code: &str) -> crate::highlight::WordChange {
+        let keep = match self.rows {
+            0 => 0,
+            rows => 2 + rows * 3,
+        };
+        let mut words = vec![0, 0];
+        let mut cursor = self.cursor.clone();
+        for line in code[self.at..].split_inclusive('\n') {
+            let row = cursor.row(line);
+            words.extend([
+                row.kind.code(),
+                row.old.map_or(0, |n| n + 1),
+                row.new.map_or(0, |n| n + 1),
+            ]);
+            if line.ends_with('\n') {
+                self.cursor = cursor.clone();
+                self.at += line.len();
+                self.rows += 1;
+            }
+        }
+        words[0] = cursor.additions;
+        words[1] = cursor.deletions;
+        crate::highlight::WordChange { keep, words }
     }
-    words[0] = cursor.additions;
-    words[1] = cursor.deletions;
-    words
 }
 
 #[cfg(test)]

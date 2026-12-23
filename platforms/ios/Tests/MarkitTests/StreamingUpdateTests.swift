@@ -60,11 +60,11 @@ final class StreamingUpdateTests: XCTestCase {
     @MainActor private static func describe(_ view: UIView) -> [String] {
         view.subviews.filter { !$0.isHidden }.flatMap { child -> [String] in
             var line: [String] = []
-            if let text = child as? UITextView { line = ["text \(child.frame)"] + runs(text.attributedText) }
+            if child is TextPane, let text = child.touchedTextViews.first { line = ["text \(child.frame)"] + runs(text.attributedText) }
             else if let label = child as? UILabel { line = ["label \(child.frame)"] + runs(label.attributedText ?? NSAttributedString()) }
             else if let button = child as? UIButton { return ["button \(child.frame) \(button.title(for: .normal) ?? "")"] }
             else if type(of: child) == UIView.self { line = ["view \(child.frame) \(String(describing: child.backgroundColor))"] }
-            return child is UITextView || child is UILabel ? line : line + describe(child)
+            return child is TextPane || child is UILabel ? line : line + describe(child)
         }.sorted()
     }
 
@@ -132,7 +132,7 @@ final class StreamingUpdateTests: XCTestCase {
         let folded = look(view, width: 320)
         let block = try XCTUnwrap(view.blocks.first)
         let toggle = try XCTUnwrap(block.subviews.compactMap { $0 as? UIButton }.first)
-        func shown() -> String? { block.subviews.compactMap { $0 as? UIScrollView }.first?.subviews.compactMap { $0 as? UITextView }.first?.text }
+        func shown() -> String? { block.touchedTextViews.first?.text }
         XCTAssertEqual(shown(), "one\ntwo")
         press(toggle)
         XCTAssertEqual(shown(), "one\ntwo\nthree\nfour\nfive")
@@ -155,27 +155,32 @@ final class StreamingUpdateTests: XCTestCase {
         let done = expectation(description: "drawn")
         Task { while view.blocks.count < 2 { try? await Task.sleep(nanoseconds: 5_000_000) }; done.fulfill() }
         wait(for: [done], timeout: 10)
-        XCTAssertEqual(view.blocks.map { $0.subviews.compactMap { $0 as? UITextView }.first?.text }, ["First part.", "Second part."])
+        XCTAssertEqual(view.blocks.map { $0.touchedTextViews.first?.text }, ["First part.", "Second part."])
     }
 
     @MainActor func testTextBecomesSelectableWhenTouchedOrReadAloudAndNeverWhenTheHostForbidsIt() throws {
-        func text(selectable: Bool) throws -> UITextView {
+        func open(selectable: Bool) throws -> (view: MarkitInlineView, pane: UIView) {
             let view = MarkitInlineView()
             view.isTextSelectable = selectable
             view.setDocument(try Markit.parse("Some words to select"))
-            _ = look(view, width: 320)
-            return try XCTUnwrap(view.blocks.first?.subviews.compactMap { $0 as? UITextView }.first)
+            view.frame = CGRect(x: 0, y: 0, width: 320, height: view.height(for: 320))
+            view.layoutIfNeeded()
+            return (view, try XCTUnwrap(view.blocks.first?.subviews.first))
         }
-        let touched = try text(selectable: true)
-        XCTAssertNotNil(touched.hitTest(CGPoint(x: 5, y: 5), with: nil))
-        XCTAssertTrue(touched.isSelectable)
-        XCTAssertFalse(touched.isEditable)
-        let read = try text(selectable: true)
-        _ = read.isAccessibilityElement
-        XCTAssertTrue(read.isSelectable)
-        let forbidden = try text(selectable: false)
-        _ = forbidden.hitTest(CGPoint(x: 5, y: 5), with: nil)
-        XCTAssertFalse(forbidden.isSelectable)
+        let touched = try open(selectable: true)
+        let text = try XCTUnwrap(touched.view.hitTest(CGPoint(x: 5, y: 5), with: nil) as? UITextView, "the touch goes to the text")
+        XCTAssertTrue(text.isSelectable)
+        XCTAssertFalse(text.isEditable)
+        XCTAssertEqual(text.text, "Some words to select")
+        let read = try open(selectable: true)
+        XCTAssertFalse(read.pane.isAccessibilityElement)
+        let spoken = try XCTUnwrap(read.pane.accessibilityElements?.first as? UITextView)
+        _ = spoken.isAccessibilityElement
+        XCTAssertTrue(spoken.isSelectable)
+        XCTAssertEqual(spoken.text, "Some words to select")
+        let forbidden = try open(selectable: false)
+        XCTAssertNotNil(forbidden.view.hitTest(CGPoint(x: 5, y: 5), with: nil))
+        XCTAssertEqual((forbidden.pane.accessibilityElements?.first as? UITextView)?.isSelectable, false)
     }
 
     @MainActor func testANewThemeRestylesTextThatDidNotChange() throws {

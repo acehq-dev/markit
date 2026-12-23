@@ -65,7 +65,9 @@ public struct MarkitTheme: Equatable, @unchecked Sendable {
     public var codeInsets = UIEdgeInsets(top: 8, left: 12, bottom: 12, right: 12)
     public var codeCornerRadius: CGFloat = 8
     public var tableCellInsets = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
-    /// Widest a table column grows before its text wraps.
+    /// How wide a table's columns are.
+    public var tableColumns: MarkitTableColumns = .natural
+    /// Widest a `.natural` table column grows before its text wraps.
     public var tableMaxColumnWidth: CGFloat = 280
     /// Widest math or other attachments are drawn before they are scaled down.
     public var maxAttachmentWidth: CGFloat = 320

@@ -39,32 +39,32 @@ fn word(byte: u8) -> bool {
 pub(crate) fn segments(text: &str, references: bool) -> Vec<Segment> {
     let bytes = text.as_bytes();
     let mut found = Vec::new();
-    // Every alternative starts with one of these bytes or a hex digit.
-    if !bytes
-        .iter()
-        .any(|&b| matches!(b, b':' | b'@' | b'#' | b'[') || b.is_ascii_hexdigit())
-    {
-        return found;
-    }
+    let slash = references && bytes.contains(&b'/');
     let mut at = 0;
     while at < bytes.len() {
+        let byte = bytes[at];
         let before = at.checked_sub(1).map(|i| bytes[i]);
-        let matched = emoji(text, at)
-            .or_else(|| footnote(text, at))
-            .or_else(|| {
-                references
-                    .then(|| cross_reference(text, at, before))
-                    .flatten()
-            })
-            .or_else(|| references.then(|| mention(text, at, before)).flatten())
-            .or_else(|| references.then(|| issue(text, at, before)).flatten())
-            .or_else(|| references.then(|| commit(text, at, before)).flatten());
+        // Each alternative starts with its own byte, and a word only where
+        // the word starts, so most positions need no attempt at all.
+        let matched = match byte {
+            b':' => emoji(text, at),
+            b'[' => footnote(text, at),
+            b'@' if references => mention(text, at, before),
+            b'#' if references => issue(text, at, before),
+            _ if references && byte.is_ascii_alphanumeric() && !before.is_some_and(word) => slash
+                .then(|| cross_reference(text, at, before))
+                .flatten()
+                .or_else(|| commit(text, at, before)),
+            _ => None,
+        };
         match matched {
             Some((end, segment)) => {
                 found.extend(segment);
                 at = end;
             }
-            None => at += text[at..].chars().next().map_or(1, char::len_utf8),
+            // Every candidate is ASCII, so stepping by bytes never slices a
+            // character.
+            None => at += 1,
         }
     }
     found

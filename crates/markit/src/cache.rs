@@ -1,6 +1,7 @@
 use std::{
     collections::VecDeque,
     hash::{BuildHasher, Hash, Hasher},
+    sync::{Mutex, MutexGuard, PoisonError},
 };
 
 /// Fingerprints only pre-filter candidates; every hit is confirmed with a full
@@ -49,6 +50,21 @@ impl BuildHasher for FastHash {
     }
 }
 
+/// A value the whole process shares. Hosts render on whichever thread is free,
+/// so a cache per thread would miss work another thread did and hold its budget
+/// once for each. Take what is needed and drop the guard before working.
+pub(crate) struct Shared<T>(Mutex<T>);
+
+impl<T> Shared<T> {
+    pub const fn new(value: T) -> Self {
+        Self(Mutex::new(value))
+    }
+    pub fn lock(&self) -> MutexGuard<'_, T> {
+        // Nothing is left half changed when a holder panics.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 /// Small byte-budgeted LRU. Keys include the complete source, so collisions never
 /// return another document. Oversized results are used but not retained.
 pub(crate) struct Cache<K, V> {
@@ -59,7 +75,7 @@ pub(crate) struct Cache<K, V> {
 }
 
 impl<K: PartialEq + Hash, V: Clone> Cache<K, V> {
-    pub fn new(limit: usize) -> Self {
+    pub const fn new(limit: usize) -> Self {
         Self {
             entries: VecDeque::new(),
             hasher: FastHash,

@@ -4,7 +4,8 @@
 const decoder = new TextDecoder();
 const MAX_SOURCE = 8 * 1024 * 1024;
 
-/** MKWP version 1. Packed ranges are copied out so string lengths need not be aligned. */
+/** MKWP version 3. Packed ranges are copied out so string lengths need not be aligned. A block
+ * that grew has only what follows the `keep` parts the page holds; `joinBlocks` puts it together. */
 export function decodeWebPatch(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let cursor = 0;
@@ -27,7 +28,7 @@ export function decodeWebPatch(bytes) {
   };
   if (decoder.decode(bytes.subarray(0, 4)) !== 'MKWP') throw new Error('Bad web patch');
   cursor = 4;
-  if (u32() !== 1) throw new Error('Unsupported web patch');
+  if (u32() !== 3) throw new Error('Unsupported web patch');
   const patch = {
     replace_from: u32(),
     finalized: u32() !== 0,
@@ -37,7 +38,7 @@ export function decodeWebPatch(bytes) {
   };
   const blocks = u32();
   for (let blockIndex = 0; blockIndex < blocks; blockIndex++) {
-    const html = text();
+    const keep = u32(), html = text(), keepCodes = u32();
     const codes = [];
     const codeCount = u32();
     for (let codeIndex = 0; codeIndex < codeCount; codeIndex++) {
@@ -45,15 +46,47 @@ export function decodeWebPatch(bytes) {
       const code = { start: u32(), end: u32(), info: { language: text(), diff: (flags & 2) !== 0 } };
       if (flags & 4) code.info.file = text();
       if (flags & 1) code.source = text();
+      code.keep = u32();
       code.ranges = words();
       // [additions, deletions, then kind, old + 1, new + 1 per line]
-      if (flags & 8) code.diff = words();
+      if (flags & 8) { code.keepDiff = u32(); code.diff = words(); }
       codes.push(code);
     }
-    patch.blocks.push({ html, codes });
+    patch.blocks.push({ keep, html, keepCodes, codes });
   }
   if (cursor !== bytes.byteLength) throw new Error('Truncated web patch');
   return patch;
+}
+
+/** `next` after the first `keep` words of `last`. */
+function joinWords(last, keep, next) {
+  if (!keep) return next;
+  const words = new Uint32Array(keep + next.length);
+  words.set(last.subarray(0, keep));
+  words.set(next, keep);
+  return words;
+}
+
+function joinCode(last, code, markdown) {
+  const { info, keep, keepDiff = 0 } = code;
+  const joined = { info, source: code.source ?? markdown.slice(code.start, code.end), ranges: joinWords(last?.ranges, keep, code.ranges) };
+  if (code.diff) {
+    // The two totals lead every update.
+    joined.diff = keepDiff ? joinWords(last.diff, keepDiff, code.diff.subarray(2)) : code.diff;
+    joined.diff.set(code.diff.subarray(0, 2));
+  }
+  if (keep) joined.same = { ranges: last.ranges, words: keep, diff: keepDiff };
+  return joined;
+}
+
+/** The whole blocks of `patch`, which `markdown` gave, for a page that holds `held`. */
+export function joinBlocks(held, patch, markdown) {
+  return patch.blocks.map((block, at) => {
+    const last = held[patch.replace_from + at], { keep, keepCodes } = block;
+    const html = !keep ? block.html : keep === last.html.length ? last.html + block.html : last.html.slice(0, keep) + block.html;
+    const codes = block.codes.map((code, index) => joinCode(last?.codes?.[keepCodes + index], code, markdown));
+    return { html, codes: keepCodes ? last.codes.slice(0, keepCodes).concat(codes) : codes };
+  });
 }
 
 /** Buffers a patch can hand over instead of copying. */
@@ -78,7 +111,7 @@ const resync = () => Object.assign(new Error('Markit stream out of sync'), { cod
  * `{ result, transfers }`, or undefined for a release.
  */
 export function createMarkitCore(wasm, loadGrammar) {
-  /** stream id -> { stream, previous, flavor } */
+  /** stream id -> { stream, flavor, length: UTF-16 units of its source } */
   const streams = new Map();
   /** highlighter id -> wasm LineHighlighter */
   const highlighters = new Map();
@@ -100,16 +133,15 @@ export function createMarkitCore(wasm, loadGrammar) {
       if (data.append !== undefined) throw resync();
     }
     if (!entry) {
-      entry = { stream: flavor === 'default' ? wasm.MarkdownStream.web() : wasm.MarkdownStream.webFlavor(flavor), previous: '', flavor };
+      entry = { stream: flavor === 'default' ? wasm.MarkdownStream.web() : wasm.MarkdownStream.webFlavor(flavor), length: 0, flavor };
       streams.set(data.stream, entry);
     }
     let delta;
     if (data.append !== undefined) delta = data.append;
-    else if (data.source.startsWith(entry.previous)) delta = data.source.slice(entry.previous.length);
-    else { entry.stream.reset(); entry.previous = ''; delta = data.source; }
-    if (entry.previous.length + delta.length > MAX_SOURCE) throw new Error('Invalid or oversized document');
+    else { if (entry.length) { entry.stream.reset(); entry.length = 0; } delta = data.source; }
+    if (entry.length + delta.length > MAX_SOURCE) throw new Error('Invalid or oversized document');
     const packed = entry.stream.appendPacked(delta, !!data.finalized);
-    entry.previous += delta;
+    entry.length += delta.length;
     return decodeWebPatch(packed);
   };
   const highlighter = data => {

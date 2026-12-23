@@ -133,10 +133,7 @@ final class GithubInlineTests: XCTestCase {
     // MARK: Helpers
 
     @MainActor private func textViews(in view: UIView) -> [UITextView] {
-        view.subviews.flatMap { subview -> [UITextView] in
-            if let text = subview as? UITextView { return [text] }
-            return textViews(in: subview)
-        }
+        view.touchedTextViews
     }
 
     /// Performs what a tap on the link at `needle` does: the text view asks its delegate.

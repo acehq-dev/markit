@@ -110,6 +110,28 @@ final class RenderBench: XCTestCase {
             }
         }
         report.append(String(format: "open 60: %.0f ms, %.1f MB kept", cpu() - start, footprint() - before))
+        for (name, shape) in [("mixed", Self.mixed), ("list", Self.items.joined(separator: "\n")), ("table", Self.rows.joined(separator: "\n")),
+                              ("code", "```ts\n" + Self.code.prefix(200).joined(separator: "\n") + "\n```")] {
+            for ahead in [false, true] {
+                var main = 0.0, views: [MarkitInlineView] = []
+                for index in 0..<20 {
+                    let document = try Markit.parse("# Answer \(index)\n\n" + shape, flavor: .agent)
+                    let probe = MarkitInlineView(flavor: .agent)
+                    let prepared = ahead ? MarkitPreparedAnswer(document, look: probe.look(width: 390)) : nil
+                    autoreleasepool {
+                        let start = cpu()
+                        let view = MarkitInlineView(flavor: .agent)
+                        if let prepared { view.setDocument(prepared) } else { view.setDocument(document) }
+                        view.frame = CGRect(x: 0, y: 0, width: 390, height: view.height(for: 390))
+                        view.layoutIfNeeded()
+                        main += cpu() - start
+                        views.append(view)
+                    }
+                }
+                report.append(String(format: "show %@ %@: %.1f ms each", name, ahead ? "prepared" : "parsed", main / 20))
+                withExtendedLifetime(views) {}
+            }
+        }
         try report.joined(separator: "\n").appending("\n").write(to: URL(fileURLWithPath: Self.output!).appendingPathComponent("times-\(ProcessInfo.processInfo.processIdentifier).txt"), atomically: true, encoding: .utf8)
         withExtendedLifetime(kept) {}
     }

@@ -154,3 +154,25 @@ test('a render reports the first block it may have changed', async ({ page }) =>
   });
   expect(from).toEqual([0, 1, 2, 0]);
 });
+
+test('a long list, table or noted answer streams to exactly what one render shows', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const item = i => `- Item **${i}** 🦀 with \`code\` and [a link](https://example.com/${i})${i % 9 ? '' : '\n\n  ```ts\n  const n = ' + i + ';\n  ```\n'}`;
+    const rows = Array.from({ length: 60 }, (_, i) => `| row ${i} é | \`${i}\` | $x_${i}$ |`).join('\n');
+    const sources = {
+      list: Array.from({ length: 60 }, (_, i) => item(i)).join('\n') + '\n\nAfter the list.\n',
+      table: `| a | b | c |\n|---|:-:|--:|\n${rows}\n\nAfter the table.\n`,
+      notes: `The claim.[^1]\n\n[^1]: The source.\n\n${'A paragraph that settles.\n\n'.repeat(40)}Again[^1].\n`,
+    };
+    const differences = {};
+    for (const [name, source] of Object.entries(sources)) {
+      const [streamed, live] = make({ flavor: 'agent' }), [whole, once] = make({ flavor: 'agent' });
+      for (let end = 37; end < source.length; end += 37) if (source.slice(end - 1, end + 1) !== '🦀') await live.render(source.slice(0, end), { finalized: false });
+      await live.render(source); await once.render(source);
+      differences[name] = streamed.innerHTML === whole.innerHTML && streamed.textContent.includes(name === 'notes' ? 'The source.' : 'After');
+      live.destroy(); once.destroy(); streamed.remove(); whole.remove();
+    }
+    return differences;
+  });
+  expect(result).toEqual({ list: true, table: true, notes: true });
+});
