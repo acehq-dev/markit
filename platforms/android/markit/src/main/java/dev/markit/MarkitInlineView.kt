@@ -52,6 +52,12 @@ class MarkitInlineView @JvmOverloads constructor(context: Context, attrs: Attrib
     var flavor: MarkitFlavor = MarkitFlavor.DEFAULT
         set(value) { if (field != value) { field = value; source = null } }
 
+    /**
+     * The host lays the answer out, sets this view's size from its frames and
+     * keeps its look. This view only shows them, each once its size is there.
+     */
+    internal var hosted = false
+
     /** The answer shown. One made elsewhere is not closed by this view. */
     var answer: MarkitAnswer? = null
         set(value) {
@@ -61,7 +67,7 @@ class MarkitInlineView @JvmOverloads constructor(context: Context, attrs: Attrib
             if (value == null) { clear(); return }
             value.onFrame = { frame -> offer(value, frame) }
             value.onError = { error -> post { if (answer === value) onError(error) } }
-            value.latest?.let { if (it.width == width || width == 0) show(it) else requestLayout() } ?: requestLayout()
+            value.latest?.let { if (hosted || it.width == width || width == 0) show(it) else requestLayout() } ?: requestLayout()
         }
     private var owned = false
     private var source: String? = null
@@ -69,8 +75,8 @@ class MarkitInlineView @JvmOverloads constructor(context: Context, attrs: Attrib
 
     var frame: MarkitFrame? = null
         private set
-    /** A frame of another height waits for the size that fits it, so no line is ever cut off. */
-    private var waiting: MarkitFrame? = null
+    /** Frames of another height, oldest first, wait for the size that fits them, so no line is ever cut off. */
+    private val waiting = ArrayDeque<MarkitFrame>()
 
     init { setWillNotDraw(false) }
 
@@ -92,7 +98,7 @@ class MarkitInlineView @JvmOverloads constructor(context: Context, attrs: Attrib
         ?: MarkitLook(theme ?: MarkitTheme.of(context), resources.displayMetrics, width, codeCollapse, onTask != null).also { cachedLook = it }
     private var cachedLook: MarkitLook? = null
 
-    private fun lookChanged() { cachedLook = null; if (width > 0) answer?.setLook(look(width)) }
+    private fun lookChanged() { cachedLook = null; if (width > 0 && !hosted) answer?.setLook(look(width)) }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) { super.onConfigurationChanged(newConfig); lookChanged() }
 
@@ -104,22 +110,24 @@ class MarkitInlineView @JvmOverloads constructor(context: Context, attrs: Attrib
     }
 
     private fun take(next: MarkitFrame) {
-        if (next.height == height && next.width == width) { show(next); return }
-        waiting = next
-        requestLayout()
+        if (fits(next, height) && (hosted || next.width == width)) { show(next); return }
+        waiting.add(next)
+        if (!hosted) requestLayout()
         // Whoever sizes this view may have nothing to change.
         removeCallbacks(stopWaiting); postDelayed(stopWaiting, 250)
     }
-    private val stopWaiting = Runnable { waiting?.let { show(it) } }
+    private val stopWaiting = Runnable { waiting.lastOrNull()?.let { show(it) } }
+    /** A host that works in fractions of a pixel may round the other way. */
+    private fun fits(frame: MarkitFrame, height: Int) = kotlin.math.abs(frame.height - height) <= if (hosted) 1 else 0
 
-    private fun clear() { waiting = null; frame = null; removeAllViewsInLayout(); mounted.clear(); first = 0; clearSelection(); requestLayout(); invalidate() }
+    private fun clear() { waiting.clear(); frame = null; removeAllViewsInLayout(); mounted.clear(); first = 0; clearSelection(); requestLayout(); invalidate() }
 
     /** Shows [next] now. Main thread. */
     fun show(next: MarkitFrame) {
-        waiting = null
+        while (waiting.isNotEmpty()) if (waiting.removeFirst() === next) break
         val same = frame === next
         frame = next
-        if (!same) { mount(); invalidate(); onShow?.invoke(next) }
+        if (!same) { if (isAttachedToWindow) mount() else lastPlace = Int.MIN_VALUE; invalidate(); onShow?.invoke(next) }
     }
 
     // MARK: Size
@@ -127,14 +135,15 @@ class MarkitInlineView @JvmOverloads constructor(context: Context, attrs: Attrib
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY || width == 0) { setMeasuredDimension(width, MeasureSpec.getSize(heightMeasureSpec)); return }
-        val shown = waiting?.takeIf { it.width == width } ?: frame?.takeIf { it.width == width }
-        val ready = shown ?: answer?.frameNow(look(width))?.also { waiting = it }
+        val shown = waiting.lastOrNull()?.takeIf { it.width == width } ?: frame?.takeIf { it.width == width }
+        val ready = shown ?: answer?.frameNow(look(width))?.also { waiting.clear(); waiting.add(it) }
         setMeasuredDimension(width, resolveSize(ready?.height ?: 0, heightMeasureSpec))
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        waiting?.let { if (it.height == bottom - top) show(it) }
-        mount()
+        waiting.lastOrNull { fits(it, bottom - top) }?.let { show(it) }
+        // In a window the place is known only once everything around this view is laid out.
+        if (isAttachedToWindow) lastPlace = Int.MIN_VALUE else mount()
     }
 
     // MARK: Views for the blocks near the screen
@@ -197,9 +206,7 @@ class MarkitInlineView @JvmOverloads constructor(context: Context, attrs: Attrib
     private fun follow() {
         val frame = frame ?: return
         val screen = resources.displayMetrics.heightPixels
-        if (frame.height <= screen / 2) return
-        getLocationInWindow(place)
-        val step = Math.floorDiv(-place[1], screen / 8)
+        val step = if (frame.height <= screen / 2) 0 else { getLocationInWindow(place); Math.floorDiv(-place[1], screen / 8) }
         if (step == lastPlace) return
         lastPlace = step
         mount()

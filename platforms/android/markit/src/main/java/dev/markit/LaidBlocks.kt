@@ -64,6 +64,14 @@ class MarkitFrame internal constructor(
     internal val blocks: List<LaidBlock>, internal val tops: IntArray, internal val items: List<Item>, val height: Int,
 ) {
     val width get() = look.width
+    /** How much of [width] the text needs, for a view that hugs it. Code, tables and rules take all of it. */
+    val contentWidth: Int by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        blocks.maxOfOrNull { block ->
+            if (block !is LaidBlock.Text) return@maxOfOrNull look.width
+            val layout = block.text.layout
+            kotlin.math.ceil((0 until layout.lineCount).maxOfOrNull { layout.getLineRight(it) } ?: 0f).toInt()
+        }?.coerceAtMost(look.width) ?: 0
+    }
     /** Images and diagrams the host may draw, in pixels from the top left of the answer. One with no height has no room yet. */
     val slots: List<MarkitSlot> by lazy(LazyThreadSafetyMode.PUBLICATION) {
         blocks.withIndex().filter { it.value.plan.kind == BlockPlan.Kind.IMAGE || it.value.plan.kind == BlockPlan.Kind.DIAGRAM }.map { (at, block) ->

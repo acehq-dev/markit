@@ -179,7 +179,8 @@ internal class Styler(val look: MarkitLook) {
                 // Later lines start under the first word, however wide the bullet or number before it is.
                 val begin = span.start - start
                 if (!quote && begin >= from) {
-                    val marker = (begin until newline).firstOrNull { output[it] == ' ' } ?: continue
+                    val word = (begin until newline).firstOrNull { output[it] != ' ' } ?: continue
+                    val marker = (word until newline).firstOrNull { output[it] == ' ' } ?: continue
                     rest = max(rest, first + kotlin.math.ceil(Layout.getDesiredWidth(output, begin, marker + 1, body)).toInt())
                 }
             }

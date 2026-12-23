@@ -15,6 +15,8 @@ class MarkitAnswer(flavor: MarkitFlavor = MarkitFlavor.DEFAULT) : Closeable {
     /** Called with every new frame, on the thread that made it. */
     @Volatile var onFrame: ((MarkitFrame) -> Unit)? = null
     @Volatile var onError: ((Throwable) -> Unit)? = null
+    /** Called before [onFrame], for a host that sizes the view itself. */
+    @Volatile internal var onSize: ((MarkitFrame) -> Unit)? = null
 
     private sealed class Input { class Append(val text: String) : Input(); object Restart : Input() }
     private val queue = Any()
@@ -90,7 +92,7 @@ class MarkitAnswer(flavor: MarkitFlavor = MarkitFlavor.DEFAULT) : Closeable {
             val made = builder.build(before, documents, if (before == null) 0 else minOf(dirty, documents.size), expanded, slots) ?: return null
             dirty = Int.MAX_VALUE
             frame = made; latest = made
-            if (announce) onFrame?.invoke(made)
+            if (announce) { onSize?.invoke(made); onFrame?.invoke(made) }
             return made
         } catch (error: Exception) {
             startOver()
@@ -122,7 +124,7 @@ class MarkitAnswer(flavor: MarkitFlavor = MarkitFlavor.DEFAULT) : Closeable {
 
     override fun close() {
         synchronized(queue) { closed = true; inputs.clear() }
-        onFrame = null
+        onFrame = null; onSize = null
         pool.execute { work.withLock { stream?.close(); stream = null } }
     }
 

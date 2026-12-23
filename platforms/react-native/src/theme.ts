@@ -1,0 +1,101 @@
+import { processColor, type ColorValue } from 'react-native';
+import NativeMarkit from './specs/NativeMarkit';
+
+/** One family for every weight, or the family that draws each weight. */
+export type MarkitFontFamily = string | Readonly<Record<number, string>>;
+
+export interface MarkitColors {
+  text?: ColorValue;
+  /** Quotes, code titles and controls. */
+  secondaryText?: ColorValue;
+  link?: ColorValue;
+  inlineCodeBackground?: ColorValue;
+  codeBackground?: ColorValue;
+  codeHeaderBackground?: ColorValue;
+  codeBorder?: ColorValue;
+  quoteBar?: ColorValue;
+  tableBorder?: ColorValue;
+  tableHeaderBackground?: ColorValue;
+  rule?: ColorValue;
+  diffAddition?: ColorValue;
+  diffDeletion?: ColorValue;
+  alertNote?: ColorValue;
+  alertTip?: ColorValue;
+  alertImportant?: ColorValue;
+  alertWarning?: ColorValue;
+  alertCaution?: ColorValue;
+}
+
+/** Text sizes follow the reader's text size setting; lengths are in points. */
+export interface MarkitMetrics {
+  textSize?: number;
+  /** Heading levels 1 to 6. */
+  headingSizes?: readonly number[];
+  headingWeight?: number;
+  codeSize?: number;
+  tableSize?: number;
+  tableMono?: boolean;
+  captionSize?: number;
+  footnoteSize?: number;
+  lineSpacing?: number;
+  codeLineSpacing?: number;
+  paragraphSpacing?: number;
+  blockSpacing?: number;
+  listIndent?: number;
+  listMarkerWidth?: number;
+  quoteIndent?: number;
+  quoteBarWidth?: number;
+  borderWidth?: number;
+  codeInsetTop?: number;
+  codeInsetSide?: number;
+  codeInsetBottom?: number;
+  codeCornerRadius?: number;
+  codeHeaderHeight?: number;
+  inlineCodeRadius?: number;
+  tableInsetVertical?: number;
+  tableInsetSide?: number;
+  tableColumns?: 'natural' | 'fitted';
+  tableMaxColumnWidth?: number;
+  maxFormulaWidth?: number;
+}
+
+/** What a theme leaves out comes from the plain light or dark one. Keep one object per appearance. */
+export interface MarkitTheme extends MarkitMetrics {
+  dark?: boolean;
+  colors?: MarkitColors;
+  /** Replaces the renderer's eight syntax colours. */
+  syntax?: readonly ColorValue[];
+  fonts?: Readonly<{ text?: MarkitFontFamily; mono?: MarkitFontFamily }>;
+}
+
+function ink(color: ColorValue): number {
+  const value = processColor(color);
+  if (typeof value !== 'number') throw new TypeError(`markit: a theme needs plain colours, not ${String(color)}`);
+  return value;
+}
+
+function family(font: MarkitFontFamily | undefined): Readonly<Record<number, string>> | undefined {
+  return typeof font === 'string' ? { 400: font } : font;
+}
+
+export function themeJson({ colors, syntax, fonts, ...metrics }: MarkitTheme): string {
+  const inks = Object.entries(colors ?? {}).filter((entry): entry is [string, ColorValue] => entry[1] != null);
+  return JSON.stringify({
+    ...metrics,
+    ...Object.fromEntries(inks.map(([name, color]) => [name, ink(color)])),
+    ...(syntax && { syntax: syntax.map(ink) }),
+    ...(fonts && { fonts: { text: family(fonts.text), mono: family(fonts.mono) } }),
+  });
+}
+
+const numbers = new WeakMap<MarkitTheme, number>();
+
+/** The native side keeps themes; views only name one, so a theme crosses once. */
+export function themeNumber(theme: MarkitTheme | undefined): number {
+  if (!theme) return 0;
+  const known = numbers.get(theme);
+  if (known !== undefined) return known;
+  const number = NativeMarkit.addTheme(themeJson(theme));
+  numbers.set(theme, number);
+  return number;
+}
