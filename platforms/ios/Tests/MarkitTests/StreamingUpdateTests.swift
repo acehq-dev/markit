@@ -179,7 +179,8 @@ final class StreamingUpdateTests: XCTestCase {
         XCTAssertTrue(spoken.isSelectable)
         XCTAssertEqual(spoken.text, "Some words to select")
         let forbidden = try open(selectable: false)
-        XCTAssertEqual((forbidden.view.hitTest(CGPoint(x: 5, y: 5), with: nil) as? UITextView)?.isSelectable, false)
+        XCTAssertNotNil(forbidden.view.hitTest(CGPoint(x: 5, y: 5), with: nil))
+        XCTAssertEqual((forbidden.pane.accessibilityElements?.first as? UITextView)?.isSelectable, false)
     }
 
     @MainActor func testANewThemeRestylesTextThatDidNotChange() throws {

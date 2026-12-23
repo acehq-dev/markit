@@ -12,7 +12,7 @@ final class TextLayout: @unchecked Sendable {
     /// Links are kept under another name while the text is drawn without a
     /// text view: TextKit alone underlines links and colours them itself.
     private var hidesLinks = true
-    private static let hiddenLink = NSAttributedString.Key("dev.markit.link")
+    static let hiddenLink = NSAttributedString.Key("dev.markit.link")
 
     /// Width for text that never wraps.
     private static let unwrappedWidth: CGFloat = 20_000
@@ -80,6 +80,17 @@ final class TextLayout: @unchecked Sendable {
     }
 
     private func resize(to width: CGFloat) { (container as? SteadyTextContainer)?.resize(to: width) }
+}
+
+extension NSAttributedString {
+    /// The text with formulas as their source, to copy or read out.
+    func source(in range: NSRange? = nil) -> String {
+        var text = ""
+        enumerateAttribute(.markitRaw, in: range ?? NSRange(location: 0, length: length)) { value, range, _ in
+            text += (value as? String) ?? (string as NSString).substring(with: range)
+        }
+        return text
+    }
 }
 
 /// A container only its owner resizes. UITextView sets the container's size to

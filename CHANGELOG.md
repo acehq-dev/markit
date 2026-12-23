@@ -6,6 +6,8 @@
 - One footnote no longer makes every later update read the whole answer again: 66 to 4 ms for the same length of text.
 - iOS: text is drawn without a text view until it is touched, changes, or VoiceOver reads it. It looks the same, and selecting, tapping links and copying work as before. Opening 60 mixed answers went from 4.0 to 1.0 seconds of main-thread time and they keep 63 MB instead of 153 (simulator).
 - iOS: `MarkitPreparedAnswer` styles and lays out an answer on any thread for the look `MarkitInlineView.look(width:)` describes; `setDocument(_:)` then shows it.
+- iOS: `MarkitTheme.tableColumns = .fitted` fits a table to its row, wrapping its cells, and scrolls it only when three or more columns would get too narrow to read. Links in table cells now open, cells can be selected, and paths in their inline code can wrap. Cell text starts at the top of its row.
+- iOS: touching text that cannot be selected no longer creates a text view.
 - Fixed `MARKITMATH0` showing in the text when a formula followed an unmatched backtick or touched a code span.
 - Fixed extra indentation in an indented code fence while it streams, a link definition that kept working after the text that followed made it plain text, and a paragraph that split from a half-written table under it.
 

@@ -44,7 +44,8 @@ import UIKit
         let index = layout.characterIndexForGlyph(at: glyph)
         guard index < storage.length else { return nil }
         let attributes = storage.attributes(at: index, effectiveRange: nil)
-        guard let url = attributes[.link] as? URL ?? (attributes[.link] as? String).flatMap(URL.init(string:)) else { return nil }
+        let link = attributes[.link] ?? attributes[TextLayout.hiddenLink]
+        guard let url = link as? URL ?? (link as? String).flatMap(URL.init(string:)) else { return nil }
         return (url, attributes)
     }
 
@@ -55,7 +56,7 @@ import UIKit
 
 /// Shows laid-out text. Most text is read and scrolled past, and creating a
 /// text view costs more than everything else about a paragraph, so the pane
-/// draws the text itself until it is touched, changed, or read by VoiceOver or
+/// draws the text itself until it is touched to be selected, changed, or read by VoiceOver or
 /// another accessibility client. From then on a text view shows it.
 @MainActor final class TextPane: UIView {
     private let text: TextLayout
@@ -65,7 +66,6 @@ import UIKit
     /// Whether the text may be selected.
     var allowsSelection = false { didSet { textView?.allowsSelection = allowsSelection } }
     var linkColor: UIColor? { didSet { styleLinks() } }
-    override var accessibilityLabel: String? { didSet { textView?.accessibilityLabel = accessibilityLabel } }
     override var accessibilityValue: String? { didSet { textView?.accessibilityValue = accessibilityValue } }
 
     /// Larger text would need one large picture; a text view manages its own.
@@ -92,13 +92,21 @@ import UIKit
         view.adjustsFontForContentSizeCategory = false
         view.delegate = delegate
         view.allowsSelection = allowsSelection
-        view.accessibilityLabel = accessibilityLabel
+        view.accessibilityLabel = super.accessibilityLabel
         view.accessibilityValue = accessibilityValue
         textView = view
         styleLinks()
         addSubview(view)
         setNeedsDisplay()
     }
+
+    /// Reads short text as one element, with `traits`. Text with links still
+    /// needs its text view, which lets VoiceOver open them.
+    func speak(as traits: UIAccessibilityTraits) {
+        spoken = text.hasLinks ? nil : text.storage.source()
+        accessibilityTraits = traits
+    }
+    private var spoken: String?
 
     private func styleLinks() {
         if let linkColor { textView?.linkTextAttributes = [.foregroundColor: linkColor] }
@@ -118,20 +126,24 @@ import UIKit
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        if self.point(inside: point, with: event) { wake() }
+        if allowsSelection, self.point(inside: point, with: event) { wake() }
         return super.hitTest(point, with: event)
     }
 
     // The text view is the element; the pane only makes sure there is one.
     override var isAccessibilityElement: Bool {
-        get { wake(); return false }
+        get { if spoken != nil { return true }; wake(); return false }
         set {}
     }
     override var accessibilityElements: [Any]? {
-        get { wake(); return textView.map { [$0] } }
+        get { if spoken != nil { return nil }; wake(); return textView.map { [$0] } }
         set {}
     }
-    override func accessibilityElementCount() -> Int { wake(); return 1 }
+    override func accessibilityElementCount() -> Int { if spoken != nil { return 0 }; wake(); return 1 }
+    override var accessibilityLabel: String? {
+        get { spoken ?? super.accessibilityLabel }
+        set { super.accessibilityLabel = newValue; textView?.accessibilityLabel = newValue }
+    }
 }
 
 /// Copies attachment runs as their original source.
@@ -182,11 +194,7 @@ final class CopyTextView: UITextView {
     override var canBecomeFirstResponder: Bool { wake(); return super.canBecomeFirstResponder }
 
     override func copy(_ sender: Any?) {
-        var text = ""
-        attributedText.enumerateAttribute(.markitRaw, in: selectedRange) { value, range, _ in
-            text += (value as? String) ?? (attributedText.string as NSString).substring(with: range)
-        }
-        UIPasteboard.general.string = text
+        UIPasteboard.general.string = attributedText.source(in: selectedRange)
     }
 }
 #endif
