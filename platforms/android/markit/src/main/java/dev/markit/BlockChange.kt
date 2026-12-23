@@ -7,15 +7,20 @@ internal object BlockChange {
      * was only added, and null when nothing changed at all.
      */
     fun start(old: MarkitDocument, oldStart: Int, oldEnd: Int, new: MarkitDocument, newStart: Int, newEnd: Int): Int? {
+        val change = first(old, oldStart, oldEnd, new, newStart, newEnd) ?: return null
+        if (change == 0) return 0
+        val newline = new.text.lastIndexOf('\n', newStart + minOf(change, newEnd - newStart) - 1)
+        return if (newline < newStart) 0 else newline + 1 - newStart
+    }
+
+    /** Offset from the start of the block of the first character that looks different. */
+    fun first(old: MarkitDocument, oldStart: Int, oldEnd: Int, new: MarkitDocument, newStart: Int, newEnd: Int): Int? {
         val oldLength = oldEnd - oldStart; val newLength = newEnd - newStart
         val oldText = old.text; val newText = new.text; val shared = minOf(oldLength, newLength)
         var change = 0
         while (change < shared && oldText[oldStart + change] == newText[newStart + change]) change++
         change = minOf(change, styleChange(old, oldStart, oldEnd, new, newStart, newEnd))
-        if (change >= oldLength && change >= newLength) return null
-        if (change == 0) return 0
-        val newline = new.text.lastIndexOf('\n', newStart + minOf(change, newLength) - 1)
-        return if (newline < newStart) 0 else newline + 1 - newStart
+        return if (change >= oldLength && change >= newLength) null else change
     }
 
     /** First offset whose spans differ. Spans that only grew with the block change nothing before the growth. */
