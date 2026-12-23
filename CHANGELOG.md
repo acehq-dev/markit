@@ -4,6 +4,8 @@
 
 - A long list or table that is still being written costs only its last items on each update, not the whole list. Parsing 200 items streamed in 60-character pieces went from about 125 to 3.5 ms, and a 300-row table from about 90 to 5 ms. The updates sent to the page or app are 25 to 45 times smaller.
 - One footnote no longer makes every later update read the whole answer again: 66 to 4 ms for the same length of text.
+- iOS: text is drawn without a text view until it is touched, changes, or VoiceOver reads it. It looks the same, and selecting, tapping links and copying work as before. Opening 60 mixed answers went from 4.0 to 1.0 seconds of main-thread time and they keep 63 MB instead of 153 (simulator).
+- iOS: `MarkitPreparedAnswer` styles and lays out an answer on any thread for the look `MarkitInlineView.look(width:)` describes; `setDocument(_:)` then shows it.
 - Fixed `MARKITMATH0` showing in the text when a formula followed an unmatched backtick or touched a code span.
 - Fixed extra indentation in an indented code fence while it streams, a link definition that kept working after the text that followed made it plain text, and a paragraph that split from a half-written table under it.
 

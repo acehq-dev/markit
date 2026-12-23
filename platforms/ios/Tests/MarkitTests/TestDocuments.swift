@@ -12,3 +12,15 @@ func jsonString(_ text: String) -> String {
     let array = data.flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
     return String(array.dropFirst().dropLast())
 }
+
+#if canImport(UIKit)
+import UIKit
+
+extension UIView {
+    /// The text views under this view, once each pane has been touched.
+    @MainActor var touchedTextViews: [UITextView] {
+        (self as? TextPane)?.wake()
+        return subviews.flatMap { ($0 as? UITextView).map { [$0] } ?? $0.touchedTextViews }
+    }
+}
+#endif

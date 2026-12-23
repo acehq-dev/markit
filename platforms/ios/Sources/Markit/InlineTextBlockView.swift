@@ -10,8 +10,12 @@ final class InlineTextBlockView: InlineBlockView, UITextViewDelegate {
     private var bars: [UIView] = []
     private var tap: UITapGestureRecognizer?
 
-    override init(host: any InlineBlockHost, document: MarkitDocument, plan: InlineBlockPlan) {
-        text = InlineTextStack(wraps: true)
+    /// The text is in place, styled and laid out, and only needs its view.
+    private var ready: Bool
+
+    init(host: any InlineBlockHost, document: MarkitDocument, plan: InlineBlockPlan, prepared: TextLayout?) {
+        text = InlineTextStack(prepared ?? TextLayout(wraps: true))
+        ready = prepared != nil
         super.init(host: host, document: document, plan: plan)
         text.view.delegate = self
         addSubview(text.view)
@@ -20,8 +24,12 @@ final class InlineTextBlockView: InlineBlockView, UITextViewDelegate {
     required init?(coder: NSCoder) { fatalError("Created by MarkitInlineView") }
 
     override func contentDidChange(from start: Int) {
-        let changed = NSRange(location: plan.range.location + start, length: max(0, plan.range.length - start))
-        text.replace(from: start, with: styler.attributed(document, range: changed))
+        if ready {
+            ready = false
+        } else {
+            let changed = NSRange(location: plan.range.location + start, length: max(0, plan.range.length - start))
+            text.replace(from: start, with: styler.attributed(document, range: changed))
+        }
         let content = text.storage
         text.applyLinkStyle(theme)
         let selectable = host?.isTextSelectable ?? true

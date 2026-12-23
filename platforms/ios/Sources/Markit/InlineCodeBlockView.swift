@@ -26,8 +26,12 @@ final class InlineCodeBlockView: InlineBlockView {
     private var expanded = false
     private var copiedReset: Task<Void, Never>?
 
-    override init(host: any InlineBlockHost, document: MarkitDocument, plan: InlineBlockPlan) {
-        code = InlineTextStack(wraps: false)
+    /// The code is in place, styled and laid out, and only needs its view.
+    private var ready: Bool
+
+    init(host: any InlineBlockHost, document: MarkitDocument, plan: InlineBlockPlan, prepared: TextLayout?) {
+        code = InlineTextStack(prepared ?? TextLayout(wraps: false))
+        ready = prepared != nil
         super.init(host: host, document: document, plan: plan)
         clipsToBounds = true
         layer.borderWidth = 1
@@ -58,12 +62,10 @@ final class InlineCodeBlockView: InlineBlockView {
     override func contentDidChange(from start: Int) {
         let text = document.text as NSString
         let range = NSIntersectionRange(plan.range, NSRange(location: 0, length: text.length))
-        findLines(from: start, in: range, text: text)
+        Self.findLines(&lineStarts, from: start, in: range, text: text)
         let rule = host?.codeCollapse
-        collapsible = rule.map { lineCount > $0.collapseAbove } ?? false
-        var shown = range
-        if collapsible, !expanded, let rule, rule.visibleLines < lineCount { shown.length = lineStarts[rule.visibleLines] - 1 }
-        showCode(from: start, in: shown)
+        collapsible = Self.folds(lineStarts, by: rule)
+        showCode(from: start, in: Self.shown(range, lines: lineStarts, by: expanded ? nil : rule))
 
         code.view.allowsSelection = host?.isTextSelectable ?? true
         if start == 0 { styleFrame() }
@@ -71,8 +73,38 @@ final class InlineCodeBlockView: InlineBlockView {
         super.contentDidChange(from: start)
     }
 
+    private nonisolated static func folds(_ lines: [Int], by rule: MarkitCodeCollapse?) -> Bool {
+        rule.map { lines.count > $0.collapseAbove } ?? false
+    }
+
+    /// The part of `range` that a block folded by `rule` shows.
+    private nonisolated static func shown(_ range: NSRange, lines: [Int], by rule: MarkitCodeCollapse?) -> NSRange {
+        guard let rule, folds(lines, by: rule), rule.visibleLines < lines.count else { return range }
+        return NSRange(location: range.location, length: lines[rule.visibleLines] - 1)
+    }
+
+    /// The code of `plan` as a new view first shows it. Runs on any thread.
+    nonisolated static func prepare(_ document: MarkitDocument, plan: InlineBlockPlan, styler: MarkitStyler,
+                                    collapse: MarkitCodeCollapse?) -> TextLayout {
+        let text = document.text as NSString
+        let range = NSIntersectionRange(plan.range, NSRange(location: 0, length: text.length))
+        var lines: [Int] = []
+        findLines(&lines, from: 0, in: range, text: text)
+        let code = TextLayout(wraps: false)
+        code.replace(from: 0, with: plain(styler).attributed(document, range: shown(range, lines: lines, by: collapse)))
+        _ = code.size()
+        return code
+    }
+
+    /// Diff lines are tinted across the block, not behind their text.
+    private nonisolated static func plain(_ styler: MarkitStyler) -> MarkitStyler {
+        var styler = styler
+        styler.diffBackgrounds = false
+        return styler
+    }
+
     /// Lines before `start` are where they were.
-    private func findLines(from start: Int, in range: NSRange, text: NSString) {
+    private nonisolated static func findLines(_ lineStarts: inout [Int], from start: Int, in range: NSRange, text: NSString) {
         guard range.length > 0 else { lineStarts = []; return }
         if start == 0 { lineStarts = [0] } else { while let last = lineStarts.last, last > start { lineStarts.removeLast() } }
         var at = range.location + (lineStarts.last ?? 0)
@@ -92,10 +124,13 @@ final class InlineCodeBlockView: InlineBlockView {
         let changed = min(start, shown.length, shownLength)
         let from = changed == 0 ? 0 : lineStarts.last { $0 <= changed } ?? 0
         shownLength = shown.length
-        var styler = self.styler
-        styler.diffBackgrounds = false
-        let rest = NSRange(location: shown.location + from, length: shown.length - from)
-        code.replace(from: from, with: styler.attributed(document, range: rest))
+        let styler = Self.plain(self.styler)
+        if ready {
+            ready = false
+        } else {
+            let rest = NSRange(location: shown.location + from, length: shown.length - from)
+            code.replace(from: from, with: styler.attributed(document, range: rest))
+        }
         textSize = code.size()
         diffLines = document.spans.compactMap { span in
             guard span.type == .diff, span.touches(shown), let color = styler.diffColor(span) else { return nil }

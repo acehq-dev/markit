@@ -87,6 +87,14 @@ view.render(text, finalized: done)
 - The first render of a source up to `synchronousRenderLimit` (64 KiB) is parsed on the main thread, so a row appears at its final height in its first layout pass. Later renders (streaming deltas) parse on a background queue with one job in flight and one queued.
 - Each stream root maps to one or more block views. A delta replaces only the roots Rust reopened; views for settled roots, and their cached heights, are kept. Replaced views of the same kind update in place. Text roots longer than 3,000 UTF-16 units are split at line ends, so a long list re-lays out only its last piece.
 - Code blocks have a header (file or language, Copy), unwrapped text that scrolls sideways, full-width diff tints and an optional "Show all N lines" collapse. Copy takes the whole block. Tables are label grids that scroll sideways. Display and inline math are image attachments read by VoiceOver as their TeX source, copied as source.
+- Text is drawn without a `UITextView` until it is touched, changes, or VoiceOver reads it, so a transcript of still answers is cheap to open and to keep.
+- An answer can be prepared before it is on screen. `look(width:)` captures the view's theme, traits and settings; `MarkitPreparedAnswer` styles and lays the text out for that look on any thread; `setDocument(_:)` shows it. A prepared answer that no longer matches the view is laid out again, never shown wrong:
+
+  ```swift
+  let look = view.look(width: rowWidth)                       // main thread
+  let prepared = MarkitPreparedAnswer(document, look: look)   // any thread
+  view.setDocument(prepared)                                  // main thread
+  ```
 - Links go to `onLink` (or open http/https/mailto/tel when it is nil), references to `onReference`. Images appear only when `resolveImage` returns one; nothing is fetched.
 - Dynamic Type and appearance changes restyle every block. Unknown block or span kinds render as plain text.
 - On iOS 16+ `MarkitInline` sizes through `sizeThatFits`; on iOS 15 it applies the height the view reports after its first layout.

@@ -114,6 +114,19 @@ import UIKit
         apply([document], changedFrom: 0)
     }
 
+    /// Shows an answer prepared in the background. If this view no longer looks
+    /// the way the answer was prepared for, its text is styled again here.
+    public func setDocument(_ prepared: MarkitPreparedAnswer) {
+        generation += 1; previous = nil; dirty = Int.max
+        apply([prepared.document], changedFrom: 0, prepared: prepared.take(for: look(width: prepared.look.width)))
+    }
+
+    /// How this view styles and folds text now, to prepare answers of `width`.
+    public func look(width: CGFloat) -> MarkitLook {
+        MarkitLook(theme: theme, traits: traitCollection, codeCollapse: codeCollapse, tasksEnabled: onTask != nil,
+                   width: width)
+    }
+
     /// Removes all content, for reuse in another row.
     public func reset() {
         generation += 1; previous = nil; dirty = Int.max
@@ -133,9 +146,9 @@ import UIKit
 
     /// Replaces views for documents from `changedFrom` on. Earlier views are
     /// untouched; replaced views of the same kind are updated in place.
-    func apply(_ documents: [MarkitDocument], changedFrom: Int) {
+    func apply(_ documents: [MarkitDocument], changedFrom: Int, prepared: MarkitPreparedAnswer.Blocks? = nil) {
         let start = max(0, min(changedFrom, documents.count))
-        let plans = InlinePlanner.plan(documents, from: start)
+        let plans = prepared?.plans ?? InlinePlanner.plan(documents, from: start)
         let keep = blocks.firstIndex { $0.plan.document >= start } ?? blocks.count
         let stale = Array(blocks[keep...])
         blocks.removeSubrange(keep...)
@@ -147,7 +160,7 @@ import UIKit
                 reused.insert(ObjectIdentifier(stale[offset]))
                 blocks.append(stale[offset])
             } else {
-                let view = makeBlock(document: document, plan: plan)
+                let view = makeBlock(document: document, plan: plan, prepared: prepared?.contents[offset])
                 addSubview(view)
                 blocks.append(view)
             }
@@ -161,11 +174,11 @@ import UIKit
         contentHeightDidChange()
     }
 
-    private func makeBlock(document: MarkitDocument, plan: InlineBlockPlan) -> InlineBlockView {
+    private func makeBlock(document: MarkitDocument, plan: InlineBlockPlan, prepared: MarkitPreparedAnswer.Content?) -> InlineBlockView {
         switch plan.kind {
-        case .text: return InlineTextBlockView(host: self, document: document, plan: plan)
-        case .code: return InlineCodeBlockView(host: self, document: document, plan: plan)
-        case .table: return InlineTableBlockView(host: self, document: document, plan: plan)
+        case .text: return InlineTextBlockView(host: self, document: document, plan: plan, prepared: prepared?.text)
+        case .code: return InlineCodeBlockView(host: self, document: document, plan: plan, prepared: prepared?.text)
+        case .table: return InlineTableBlockView(host: self, document: document, plan: plan, prepared: prepared?.table)
         case .rule: return InlineRuleBlockView(host: self, document: document, plan: plan)
         case .image: return InlineImageBlockView(host: self, document: document, plan: plan)
         case .diagram: return InlineDiagramBlockView(host: self, document: document, plan: plan)
