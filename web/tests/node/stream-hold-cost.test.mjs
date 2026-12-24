@@ -16,34 +16,22 @@ const deltas = Array.from({ length: 3000 }, (_, i) => [' word', ' `co', 'de`', '
 
 let sink = 0;
 
-/** Milliseconds `append` spends on every delta after `before`, best of three. */
-function streamAfter(before) {
-  let best = Infinity;
-  for (let round = 0; round < 3; round++) {
-    const hold = new StreamHold();
-    let source = before, spent = 0;
-    hold.replace(source);
-    for (const delta of deltas) {
-      source += delta;
-      // Building the string is the caller's cost: V8 flattens a concatenation on its first
-      // full read, so read it once here (kept, so the read is not optimized away).
-      sink += source.indexOf('\u0000');
-      const started = performance.now();
-      hold.append(source);
-      spent += performance.now() - started;
-    }
-    best = Math.min(best, spent);
+test('an append reads the new text, not the 2 MB before it', () => {
+  const hold = new StreamHold();
+  let source = history(2_000_000), appending = 0, reading = 0;
+  hold.replace(source);
+  for (const delta of deltas) {
+    source += delta;
+    // One full read is the yardstick, and makes V8 flatten the string outside the append.
+    const started = performance.now();
+    sink += source.indexOf('\u0000');
+    const read = performance.now();
+    hold.append(source);
+    reading += read - started;
+    appending += performance.now() - read;
   }
-  return best;
-}
-
-test('an append costs the same after 20 KB of history as after 2 MB', () => {
-  streamAfter(history(20_000)); // warm up
-  const short = streamAfter(history(20_000));
-  const long = streamAfter(history(2_000_000));
-  // Rescanning the history would make the long stream about a hundred times slower.
   assert.equal(sink < 0, true);
-  assert.ok(long < short * 4 + 5, `3,000 appends took ${short.toFixed(1)} ms after 20 KB and ${long.toFixed(1)} ms after 2 MB`);
+  assert.ok(appending < reading / 5, `3,000 appends took ${appending.toFixed(1)} ms; reading the whole text each time took ${reading.toFixed(1)} ms`);
 });
 
 test('a replacement still reads the whole source', () => {

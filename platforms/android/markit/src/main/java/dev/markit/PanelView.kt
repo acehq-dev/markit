@@ -17,12 +17,14 @@ import android.widget.HorizontalScrollView
 @SuppressLint("ViewConstructor")
 internal class StripView(context: Context, private val host: MarkitInlineView) : ViewGroup(context) {
     private var block: LaidBlock.Panel? = null
+    private var look: MarkitLook? = null
     private var first = 0
     private val shown = ArrayList<PieceView>()
 
     /** Shows the pieces between [from] and [to], in pixels from the top of the first one. */
     fun show(block: LaidBlock.Panel, look: MarkitLook, from: Int, to: Int) {
-        this.block = block
+        if (covered != null && this.block !== block) host.clearSelection()
+        this.block = block; this.look = look
         var start = 0
         while (start < block.pieces.size && block.tops[start] + block.pieces[start].height < from) start++
         var end = start
@@ -43,8 +45,22 @@ internal class StripView(context: Context, private val host: MarkitInlineView) :
             view.place(0, top, width, top + piece.height, block.piecesLeft)
         }
     }
-    private fun add() = PieceView(context, host).also { addViewInLayout(it, -1, LayoutParams(0, 0), true) }
-    fun clear() { removeAllViewsInLayout(); shown.clear(); first = 0 }
+    private fun add() = PieceView(context, host).also { it.covered = covered; addViewInLayout(it, -1, LayoutParams(0, 0), true) }
+    private fun clear() { shown.forEach { removeViewInLayout(it) }; shown.clear(); first = 0 }
+
+    /** The whole code, while a text view shows it on top. */
+    var covered: LaidText? = null
+        set(value) { field = value; shown.forEach { it.covered = value } }
+
+    /** All the code shown, as one text whose lines are where the pieces draw them. */
+    fun code(at: PieceView): PieceView.Spot? {
+        val block = block ?: return null; val look = look ?: return null
+        val first = block.pieces.firstOrNull() as? Piece.Lines ?: return null; val last = block.pieces.last() as Piece.Lines
+        val styler = host.styler(look)
+        val text = styler.layCode(styler.code(block.document, block.plan.start + first.start, block.plan.start + last.end))
+        return PieceView.Spot(text, block.piecesLeft, -at.top, block.contentWidth - 2 * block.piecesLeft + 1)
+    }
+    fun add(text: View) { addViewInLayout(text, -1, LayoutParams(0, 0), true) }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) = Unit
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
@@ -64,6 +80,8 @@ internal class PanelView(context: Context, private val host: MarkitInlineView) :
 
     private inner class Scroller(context: Context) : HorizontalScrollView(context) {
         init { isHorizontalScrollBarEnabled = false; overScrollMode = OVER_SCROLL_IF_CONTENT_SCROLLS }
+        // A selection starts in text the reader sees; showing the start of the code instead would move it away.
+        override fun requestChildFocus(child: View?, focused: View?) { val left = scrollX; super.requestChildFocus(child, focused); scrollX = left }
         override fun onInterceptTouchEvent(event: MotionEvent): Boolean = super.onInterceptTouchEvent(event).also { if (it) host.onScrollStart?.invoke(event) }
     }
 

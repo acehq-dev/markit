@@ -231,22 +231,32 @@ class MarkitInlineView @JvmOverloads constructor(context: Context, attrs: Attrib
 
     // MARK: Selection
 
-    private class Selected(val piece: PieceView, val text: SelectableText, val views: List<PieceView>) {
+    private class Selected(val piece: PieceView, val text: SelectableText, val uncover: () -> Unit) {
         fun over(view: View): Boolean { var at: Any? = piece; while (at is View) { if (at === view) return true; at = at.parent }; return false }
     }
     private var selected: Selected? = null
 
     /** Puts a real text view over the text at a point of [piece] and starts selecting there. */
     internal fun select(piece: PieceView, x: Float, y: Float): SelectableText? {
-        val spot = piece.spot(x, y) ?: return null
+        val strip = (piece.parent as? StripView)?.takeIf { piece.piece is Piece.Lines }
+        // A code block is drawn in pieces but read, and so selected, as one text.
+        val spot = (if (strip != null) strip.code(piece) else piece.spot(x, y)) ?: return null
         clearSelection()
         val text = SelectableText(context, spot.text)
-        val (left, top) = within(piece).let { (x, y) -> x + spot.left to y + spot.top }
-        addViewInLayout(text, -1, LayoutParams(0, 0), true)
         val width = if (spot.text.layout.width == Styler.UNWRAPPED) maxOf(spot.width, 1) else spot.text.layout.width
-        text.place(left, top, left + width, top + spot.text.height, 0)
-        selected = Selected(piece, text, covering(spot.text) + piece)
-        selected!!.views.forEach { it.covered = spot.text }
+        if (strip != null) {
+            // Among the code, so it scrolls sideways with it.
+            strip.covered = spot.text; strip.add(text)
+            text.place(spot.left, 0, spot.left + width, spot.text.height, 0)
+            selected = Selected(piece, text) { strip.covered = null }
+        } else {
+            val (left, top) = within(piece).let { (x, y) -> x + spot.left to y + spot.top }
+            addViewInLayout(text, -1, LayoutParams(0, 0), true)
+            text.place(left, top, left + width, top + spot.text.height, 0)
+            val views = covering(spot.text) + piece
+            views.forEach { it.covered = spot.text }
+            selected = Selected(piece, text) { views.forEach { it.covered = null } }
+        }
         val end = { post { if (selected?.text === text) clearSelection() }; Unit }
         text.onEnd = end
         text.setOnFocusChangeListener { _, focused -> if (!focused) end() }
@@ -255,15 +265,15 @@ class MarkitInlineView @JvmOverloads constructor(context: Context, attrs: Attrib
         MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, inX, inY, 0).let { text.onTouchEvent(it); it.recycle() }
         text.requestFocus()
         text.performLongClick(inX, inY)
-        parent?.requestDisallowInterceptTouchEvent(true)
+        piece.parent?.requestDisallowInterceptTouchEvent(true)
         return text
     }
 
     /** Hands [event], which [piece] received, to the text view lying over it. */
     internal fun pass(event: MotionEvent, piece: PieceView, text: SelectableText) {
-        if (text.parent !== this) return
-        val (left, top) = within(piece)
-        MotionEvent.obtain(event).let { it.offsetLocation((left - text.left).toFloat(), (top - text.top).toFloat()); text.onTouchEvent(it); it.recycle() }
+        if (text.parent == null) return
+        val (left, top) = within(piece); val (atLeft, atTop) = within(text)
+        MotionEvent.obtain(event).let { it.offsetLocation((left - atLeft).toFloat(), (top - atTop).toFloat()); text.onTouchEvent(it); it.recycle() }
     }
 
     /** Where [view] is in this view, however far it is scrolled sideways. */
@@ -276,8 +286,8 @@ class MarkitInlineView @JvmOverloads constructor(context: Context, attrs: Attrib
     internal fun clearSelection() {
         val old = selected ?: return
         selected = null
-        old.views.forEach { it.covered = null }
-        removeView(old.text)
+        old.uncover()
+        (old.text.parent as? ViewGroup)?.removeView(old.text)
     }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(info); info.className = "android.view.ViewGroup" }

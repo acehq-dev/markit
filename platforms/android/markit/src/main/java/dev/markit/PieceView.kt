@@ -65,7 +65,7 @@ internal class PieceView(context: Context, private val host: MarkitInlineView) :
         }
     }
 
-    private fun draw(canvas: Canvas, text: LaidText, from: Int = 0, to: Int = Int.MAX_VALUE, covered: Boolean = text === this.covered) {
+    private fun draw(canvas: Canvas, text: LaidText, from: Int = 0, to: Int = Int.MAX_VALUE, covered: Boolean = text === this.covered || piece is Piece.Lines && this.covered != null) {
         for (band in text.bands) {
             if (band.bottom <= from || band.top >= to) continue
             fill.color = band.ink

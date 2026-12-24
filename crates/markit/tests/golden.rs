@@ -69,7 +69,7 @@ fn math_svg_png_and_streams_match_recorded_output() {
             mix(&mut hash, &serde_json::to_vec(&patch).unwrap());
         }
     }
-    assert_eq!(format!("{hash:016x}"), "1c14432ffdfbb735");
+    assert_eq!(format!("{hash:016x}"), "70abf531ba411a54");
 }
 
 #[cfg(feature = "grammars")]

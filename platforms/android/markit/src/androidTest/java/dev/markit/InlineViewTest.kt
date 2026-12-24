@@ -188,6 +188,24 @@ class InlineViewTest {
         assertTrue(before.sameAs(picture()))
     }
 
+    @Test fun holdingCodeSelectsInTheWholeBlockWithoutMovingIt() {
+        val source = (0 until 20).joinToString("\n") { "const value$it = await load($it, { wide: true, enough: \"to scroll sideways\" })" }
+        show("Before.\n\n```ts\n$source\n```\n\nAfter.")
+        val before = picture()
+        val (piece, x, y) = find("value14")
+        touch(piece, x, y, hold = 700)
+        waitFor("a selection") { all(TextView::class.java, view).singleOrNull()?.hasSelection() == true }
+        val text = all(TextView::class.java).single()
+        assertEquals("value14", onMain { text.text.substring(text.selectionStart, text.selectionEnd) })
+        assertEquals(source, onMain { text.text.toString() })
+        val panel = onMain { view.frame!!.blocks.filterIsInstance<LaidBlock.Panel>().single() }
+        val drawn = panel.pieces.flatMapIndexed { at, one -> (one as Piece.Lines).text.layout.let { laid -> (0 until laid.lineCount).map { panel.tops[at] + laid.getLineBaseline(it) } } }
+        assertEquals(drawn, onMain { (0 until text.layout.lineCount).map { text.top + text.layout.getLineBaseline(it) } })
+        find("After").let { (at, inX, inY) -> touch(at, inX, inY) }
+        waitFor("the selection to end") { all(TextView::class.java, view).isEmpty() }
+        assertTrue(before.sameAs(picture()))
+    }
+
     @Test fun theHostGetsRoomForImagesAndDiagrams() {
         val answer = MarkitAnswer(MarkitFlavor.AGENT)
         val metrics = instrumentation.targetContext.resources.displayMetrics
