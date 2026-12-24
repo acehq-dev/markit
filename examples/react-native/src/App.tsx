@@ -9,7 +9,8 @@ const dark: MarkitTheme = { dark: true };
 
 export function App({ bench }: { bench?: string | null }) {
   const theme = useColorScheme() === 'dark' ? dark : light;
-  if (bench === 'updates') return <Updates theme={theme} />;
+  // `updates` measures every shape of answer, `updates:code` one.
+  if (bench?.startsWith('updates')) return <Updates theme={theme} only={bench.split(':')[1]} />;
   if (bench === 'scrolling') return <Scrolling theme={theme} />;
   if (bench === 'prepared') return <Scrolling theme={theme} prepare={prepareMarkit} />;
   return <Demo theme={theme} />;

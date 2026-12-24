@@ -26,6 +26,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     factory.startReactNative(
       withModuleName: "MarkitBench",
       in: window,
+      initialProperties: UserDefaults.standard.string(forKey: "bench").map { ["bench": $0] },
       launchOptions: launchOptions
     )
 

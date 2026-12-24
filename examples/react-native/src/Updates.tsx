@@ -18,7 +18,7 @@ function Row({ theme }: { theme: MarkitTheme }) {
 }
 
 /** An answer that streams at the end of a chat, which follows it. */
-export function Updates({ theme }: { theme: MarkitTheme }) {
+export function Updates({ theme, only }: { theme: MarkitTheme; only?: string }) {
   const scroller = useRef<ScrollView>(null);
   useEffect(() => {
     void (async () => {
@@ -26,6 +26,7 @@ export function Updates({ theme }: { theme: MarkitTheme }) {
       let round = 0;
       await steady('nothing', 100, async () => {}, () => {}, 3);
       for (const [name, steps] of Object.entries(shapes)) {
+        if (only && only !== name) continue;
         const texts: string[] = [];
         for (const step of steps) texts.push((texts.at(-1) ?? '') + step);
         await steady(
@@ -36,7 +37,7 @@ export function Updates({ theme }: { theme: MarkitTheme }) {
       }
       native.log('done');
     })();
-  }, []);
+  }, [only]);
   return (
     <ScrollView ref={scroller} contentContainerStyle={styles.page} onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}>
       <Row theme={theme} />
