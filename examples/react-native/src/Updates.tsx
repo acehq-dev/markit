@@ -18,7 +18,7 @@ function Row({ theme }: { theme: MarkitTheme }) {
 }
 
 /** An answer that streams at the end of a chat, which follows it. */
-export function Updates({ theme, only }: { theme: MarkitTheme; only?: string }) {
+export function Updates({ theme, only }: { theme: MarkitTheme; only?: string | undefined }) {
   const scroller = useRef<ScrollView>(null);
   useEffect(() => {
     void (async () => {

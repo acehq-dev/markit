@@ -5,67 +5,67 @@ import NativeMarkit from './specs/NativeMarkit';
 export type MarkitFontFamily = string | Readonly<Record<number, string>>;
 
 export interface MarkitColors {
-  text?: ColorValue;
+  text?: ColorValue | undefined;
   /** Quotes, code titles and controls. */
-  secondaryText?: ColorValue;
-  link?: ColorValue;
-  inlineCodeBackground?: ColorValue;
-  codeBackground?: ColorValue;
-  codeHeaderBackground?: ColorValue;
-  codeBorder?: ColorValue;
-  quoteBar?: ColorValue;
-  tableBorder?: ColorValue;
-  tableHeaderBackground?: ColorValue;
-  rule?: ColorValue;
-  diffAddition?: ColorValue;
-  diffDeletion?: ColorValue;
-  alertNote?: ColorValue;
-  alertTip?: ColorValue;
-  alertImportant?: ColorValue;
-  alertWarning?: ColorValue;
-  alertCaution?: ColorValue;
+  secondaryText?: ColorValue | undefined;
+  link?: ColorValue | undefined;
+  inlineCodeBackground?: ColorValue | undefined;
+  codeBackground?: ColorValue | undefined;
+  codeHeaderBackground?: ColorValue | undefined;
+  codeBorder?: ColorValue | undefined;
+  quoteBar?: ColorValue | undefined;
+  tableBorder?: ColorValue | undefined;
+  tableHeaderBackground?: ColorValue | undefined;
+  rule?: ColorValue | undefined;
+  diffAddition?: ColorValue | undefined;
+  diffDeletion?: ColorValue | undefined;
+  alertNote?: ColorValue | undefined;
+  alertTip?: ColorValue | undefined;
+  alertImportant?: ColorValue | undefined;
+  alertWarning?: ColorValue | undefined;
+  alertCaution?: ColorValue | undefined;
 }
 
 /** Text sizes follow the reader's text size setting; lengths are in points. */
 export interface MarkitMetrics {
-  textSize?: number;
+  textSize?: number | undefined;
   /** Heading levels 1 to 6. */
-  headingSizes?: readonly number[];
-  headingWeight?: number;
-  codeSize?: number;
-  tableSize?: number;
-  tableMono?: boolean;
-  captionSize?: number;
-  footnoteSize?: number;
-  lineSpacing?: number;
-  codeLineSpacing?: number;
-  paragraphSpacing?: number;
-  blockSpacing?: number;
-  listIndent?: number;
-  listMarkerWidth?: number;
-  quoteIndent?: number;
-  quoteBarWidth?: number;
-  borderWidth?: number;
-  codeInsetTop?: number;
-  codeInsetSide?: number;
-  codeInsetBottom?: number;
-  codeCornerRadius?: number;
-  codeHeaderHeight?: number;
-  inlineCodeRadius?: number;
-  tableInsetVertical?: number;
-  tableInsetSide?: number;
-  tableColumns?: 'natural' | 'fitted';
-  tableMaxColumnWidth?: number;
-  maxFormulaWidth?: number;
+  headingSizes?: readonly number[] | undefined;
+  headingWeight?: number | undefined;
+  codeSize?: number | undefined;
+  tableSize?: number | undefined;
+  tableMono?: boolean | undefined;
+  captionSize?: number | undefined;
+  footnoteSize?: number | undefined;
+  lineSpacing?: number | undefined;
+  codeLineSpacing?: number | undefined;
+  paragraphSpacing?: number | undefined;
+  blockSpacing?: number | undefined;
+  listIndent?: number | undefined;
+  listMarkerWidth?: number | undefined;
+  quoteIndent?: number | undefined;
+  quoteBarWidth?: number | undefined;
+  borderWidth?: number | undefined;
+  codeInsetTop?: number | undefined;
+  codeInsetSide?: number | undefined;
+  codeInsetBottom?: number | undefined;
+  codeCornerRadius?: number | undefined;
+  codeHeaderHeight?: number | undefined;
+  inlineCodeRadius?: number | undefined;
+  tableInsetVertical?: number | undefined;
+  tableInsetSide?: number | undefined;
+  tableColumns?: 'natural' | 'fitted' | undefined;
+  tableMaxColumnWidth?: number | undefined;
+  maxFormulaWidth?: number | undefined;
 }
 
 /** What a theme leaves out comes from the plain light or dark one. Keep one object per appearance. */
 export interface MarkitTheme extends MarkitMetrics {
-  dark?: boolean;
-  colors?: MarkitColors;
-  /** Replaces the renderer's eight syntax colours. */
-  syntax?: readonly ColorValue[];
-  fonts?: Readonly<{ text?: MarkitFontFamily; mono?: MarkitFontFamily }>;
+  dark?: boolean | undefined;
+  colors?: MarkitColors | undefined;
+  /** Replaces the renderer's eight syntax colours. Left out, plain code has the text's colour. */
+  syntax?: readonly ColorValue[] | undefined;
+  fonts?: Readonly<{ text?: MarkitFontFamily | undefined; mono?: MarkitFontFamily | undefined }> | undefined;
 }
 
 function ink(color: ColorValue): number {

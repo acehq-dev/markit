@@ -72,6 +72,8 @@ import UIKit
         theme.linkColor = color(json["link"]) ?? UIColor.link.resolvedColor(with: style)
         for (name, path) in lengths { if let length = number(name) { theme[keyPath: path] = length } }
         if json["tableColumns"] as? String == "fitted" { theme.tableColumns = .fitted }
+        // Plain code is text like any other.
+        theme.syntaxPalette[0] = MarkitColorPair(light: theme.textColor, dark: theme.textColor)
         if let syntax = json["syntax"] as? [Any] {
             for (at, ink) in syntax.enumerated() where theme.syntaxPalette.indices.contains(at) {
                 if let ink = color(ink) { theme.syntaxPalette[at] = MarkitColorPair(light: ink, dark: ink) }

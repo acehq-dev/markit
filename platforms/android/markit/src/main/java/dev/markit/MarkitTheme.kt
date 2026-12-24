@@ -72,7 +72,7 @@ data class MarkitTheme(
     val alertImportant: Int = Color.rgb(130, 80, 223),
     val alertWarning: Int = Color.rgb(154, 103, 0),
     val alertCaution: Int = Color.rgb(207, 34, 46),
-    /** Replaces the renderer's eight syntax classes; empty keeps its colours for a light or [dark] page. */
+    /** Replaces the renderer's eight syntax classes; empty keeps its colours for a light or [dark] page, with plain code in [text]. */
     val syntax: List<Int> = emptyList(),
     val dark: Boolean = false,
 

@@ -106,6 +106,28 @@ import XCTest
         XCTAssertLessThan(difference(expected, actual), 0.002)
     }
 
+    func testEmphasisSlantsAFontWithoutAnItalicFace() throws {
+        var theme = MarkitTheme()
+        theme.bodyFont = .fixed(try XCTUnwrap(UIFont(name: "Noteworthy-Light", size: 16)))
+        let plain = try lean("illicit", theme), slanted = try lean("_illicit_", theme), both = try lean("***illicit***", theme)
+        XCTAssertGreaterThan(slanted - plain, 1)
+        XCTAssertGreaterThan(both - plain, 1)
+    }
+
+    /// How far to the right the top of the text lies from its bottom, in pixels.
+    private func lean(_ source: String, _ theme: MarkitTheme) throws -> Double {
+        let view = MarkitAnswerView(frame: CGRect(x: 0, y: 0, width: 358, height: 100))
+        view.show(try frame(source, look(theme: theme)))
+        let data = try picture(view.bounds.size) { view.layer.render(in: $0) }
+        let row = data.count / 200, dark = { (x: Int, y: Int) in data[data.startIndex + y * row + x * 4 + 1] < 128 }
+        let rows = (0..<200).compactMap { y -> Double? in
+            let columns = (0..<716).filter { dark($0, y) }
+            return columns.isEmpty ? nil : Double(columns.reduce(0, +)) / Double(columns.count)
+        }
+        let part = max(1, rows.count / 4), mean = { (some: ArraySlice<Double>) in some.reduce(0, +) / Double(some.count) }
+        return mean(rows.prefix(part)) - mean(rows.suffix(part))
+    }
+
     func testFormulasStandOnTheLineOfTheTextAroundThem() throws {
         for formula in ["x", "\\frac{a}{b}x", "y_{j}x"] {
             let view = MarkitAnswerView(frame: CGRect(x: 0, y: 0, width: 358, height: 100))

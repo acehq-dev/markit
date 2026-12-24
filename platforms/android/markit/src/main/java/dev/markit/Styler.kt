@@ -190,8 +190,9 @@ internal class Styler(val look: MarkitLook) {
     }
 
     private fun syntax(span: MarkitSpan): Int {
-        if (theme.syntax.isNotEmpty()) NativePatchReader.palette.indexOfFirst { it === span.fields || it == span.fields }
-            .let { theme.syntax.getOrNull(it) }?.let { return it }
+        val kind = NativePatchReader.palette.indexOfFirst { it === span.fields || it == span.fields }
+        theme.syntax.getOrNull(kind)?.let { return it }
+        if (kind == 0) return theme.text
         return syntaxColour(span.string(if (theme.dark) "dark" else "light"))
     }
 

@@ -97,7 +97,9 @@ struct MarkitStyler {
             shift(local(span), in: output, up: span.tag != "sub")
         }
         // Font traits compose after base fonts, regardless of equal span boundaries.
-        for span in later where span.type == .strong || span.type == .emphasis || span.type == .tableHeader {
+        // Bold first: it may name another face, which would lose a slant.
+        let strong = later.filter { $0.type == .strong || $0.type == .tableHeader }
+        for span in strong + later.filter({ $0.type == .emphasis }) {
             let trait: UIFontDescriptor.SymbolicTraits = span.type == .emphasis ? .traitItalic : .traitBold
             let fallback = body
             output.enumerateAttribute(.font, in: local(span)) { value, subrange, _ in
@@ -313,13 +315,17 @@ private final class TraitFonts: @unchecked Sendable {
         override func isEqual(_ object: Any?) -> Bool { (object as? Key).map { $0.trait == trait && $0.font == font } ?? false }
     }
     private let fonts = NSCache<Key, UIFont>()
+    private static let slant = CGAffineTransform(a: 1, b: 0, c: tan(12 * .pi / 180), d: 1, tx: 0, ty: 0)
 
-    /// `font` itself when it has no such face.
+    /// `font` itself when it has no bold face; slanted when it has no italic one.
     func font(_ font: UIFont, adding trait: UIFontDescriptor.SymbolicTraits) -> UIFont {
         let key = Key(font, trait.rawValue)
         if let kept = fonts.object(forKey: key) { return kept }
-        let made = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(trait))
+        var made = font.fontDescriptor.withSymbolicTraits(font.fontDescriptor.symbolicTraits.union(trait))
             .map { UIFont(descriptor: $0, size: font.pointSize) } ?? font
+        if trait == .traitItalic, !made.fontDescriptor.symbolicTraits.contains(.traitItalic) {
+            made = UIFont(descriptor: font.fontDescriptor.withMatrix(Self.slant), size: font.pointSize)
+        }
         fonts.setObject(made, forKey: key)
         return made
     }
