@@ -13,6 +13,9 @@ pub struct MathVisual {
     pub png: String,
     pub width: u32,
     pub height: u32,
+    /// How much of `height` is below the baseline of the text around it.
+    #[serde(default)]
+    pub drop: u32,
 }
 static FONT: OnceLock<MathFont> = OnceLock::new();
 static CACHE: Shared<Cache<(String, bool), Arc<CachedFormula>>> =
@@ -66,6 +69,7 @@ impl CachedFormula {
                     png: pixels.png.clone(),
                     width: pixels.width,
                     height: pixels.height,
+                    drop: pixels.drop,
                 }));
             }
             derive_visual(tree, display, output)
@@ -184,25 +188,26 @@ fn derive_visual(tree: &MathBox, display: bool, output: MathOutput) -> Option<Ar
     } else {
         String::new()
     };
-    let (png, width, height) = if output != MathOutput::Svg {
-        let png = rasterize(tree, font)?;
+    let (png, width, height, drop) = if output != MathOutput::Svg {
+        let (png, drop) = rasterize(tree, font)?;
         let width = u32::from_be_bytes(png.get(16..20)?.try_into().ok()?);
         let height = u32::from_be_bytes(png.get(20..24)?.try_into().ok()?);
-        (STANDARD.encode(png), width, height)
+        (STANDARD.encode(png), width, height, drop)
     } else {
-        (String::new(), 0, 0)
+        (String::new(), 0, 0, 0)
     };
     let visual = Arc::new(MathVisual {
         svg,
         png,
         width,
         height,
+        drop,
     });
     Some(visual)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn rasterize(tree: &MathBox, font: &MathFont) -> Option<Vec<u8>> {
+fn rasterize(tree: &MathBox, font: &MathFont) -> Option<(Vec<u8>, u32)> {
     crate::math_raster::render_png(tree, font, 16).ok()
 }
 
@@ -210,7 +215,7 @@ fn rasterize(tree: &MathBox, font: &MathFont) -> Option<Vec<u8>> {
 /// document built in Wasm keeps math as source text, the same fallback used
 /// for any formula that cannot be drawn.
 #[cfg(target_arch = "wasm32")]
-fn rasterize(_: &MathBox, _: &MathFont) -> Option<Vec<u8>> {
+fn rasterize(_: &MathBox, _: &MathFont) -> Option<(Vec<u8>, u32)> {
     None
 }
 

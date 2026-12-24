@@ -6,7 +6,7 @@ import UIKit
 /// then handed to the text view that shows it.
 final class TextLayout: @unchecked Sendable {
     let storage = NSTextStorage()
-    let layout = NSLayoutManager()
+    let layout: NSLayoutManager
     let container: NSTextContainer
     private let wraps: Bool
     /// Links are kept under another name while the text is drawn without a
@@ -15,9 +15,10 @@ final class TextLayout: @unchecked Sendable {
     static let hiddenLink = NSAttributedString.Key("dev.markit.link")
 
     /// Width for text that never wraps.
-    private static let unwrappedWidth: CGFloat = 20_000
+    static let unwrappedWidth: CGFloat = 20_000
 
-    init(wraps: Bool) {
+    init(wraps: Bool, layout: NSLayoutManager = NSLayoutManager()) {
+        self.layout = layout
         let container = SteadyTextContainer(size: CGSize(width: wraps ? 0 : Self.unwrappedWidth, height: .greatestFiniteMagnitude))
         container.widthTracksTextView = false
         container.heightTracksTextView = false
@@ -77,6 +78,14 @@ final class TextLayout: @unchecked Sendable {
         // Right-to-left lines sit at the far edge of the unbounded width; bring that edge in to the text.
         if !wraps, used.minX > 0 { resize(to: ceil(used.width)) }
         return CGSize(width: ceil(used.width), height: ceil(used.height))
+    }
+
+    /// How far right and down the text reaches, laid out at `width`.
+    func extent(width: CGFloat) -> CGSize {
+        resize(to: width)
+        layout.ensureLayout(for: container)
+        let used = layout.usedRect(for: container)
+        return CGSize(width: used.maxX, height: used.maxY)
     }
 
     private func resize(to width: CGFloat) { (container as? SteadyTextContainer)?.resize(to: width) }

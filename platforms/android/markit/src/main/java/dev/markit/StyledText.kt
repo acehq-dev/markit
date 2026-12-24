@@ -24,13 +24,13 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Parsed once per colour: a long file has eight colours and thousands of runs. */
 private val syntaxColours = ConcurrentHashMap<String, Int>()
-private fun syntaxColour(name: String): Int = syntaxColours[name] ?: Color.parseColor(name).also { if (syntaxColours.size < 256) syntaxColours[name] = it }
+internal fun syntaxColour(name: String): Int = syntaxColours[name] ?: Color.parseColor(name).also { if (syntaxColours.size < 256) syntaxColours[name] = it }
 
 /** Decoded formulas, by their image, so an update to a paragraph does not decode its formulas again. */
 private val mathImages = object : LruCache<String, Bitmap>(4 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.byteCount + key.length
 }
-private fun mathImage(png: String): Bitmap? = mathImages.get(png) ?: run {
+internal fun mathImage(png: String): Bitmap? = mathImages.get(png) ?: run {
     val bytes = Base64.decode(png, Base64.DEFAULT)
     BitmapFactory.decodeByteArray(bytes,0,bytes.size)?.also { mathImages.put(png,it) }
 }

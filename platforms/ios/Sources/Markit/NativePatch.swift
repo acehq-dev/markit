@@ -128,7 +128,7 @@ enum NativePatchReader {
             case 19:
                 try add(.math) {
                     $0.tex = try string(a(0)); $0.raw = try string(a(1)); $0.display = a(2) != 0
-                    $0.png = Data(try blob(a(3))); $0.width = a(4); $0.height = a(5)
+                    $0.png = Data(try blob(a(3))); $0.width = a(4); $0.height = a(5); $0.drop = a(6)
                 }
             case 20: spans.append(.tableCell(start: start, end: end, row: a(0), column: a(1), header: a(2) != 0, alignment: try string(a(3))))
             case 21: spans.append(.syntax(start: start, end: end, light: a(0), dark: a(1)))

@@ -19,3 +19,8 @@ node_modules/
 /platforms/android/markit/src/main/assets/markit-licenses/
 /platforms/ios/Sources/Markit/Licenses/
 /web/tests/react/dist/
+/platforms/react-native/vendor/
+/platforms/react-native/licenses/
+/examples/react-native/ios/Pods/
+/examples/react-native/ios/build/
+.cxx/

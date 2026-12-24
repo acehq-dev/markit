@@ -1,6 +1,8 @@
 // node tests/bench/run.mjs [--base url[,url]] [--only name,name] [--seconds 3] [--rounds 1] [--throttle 4] [--profile]
 // Streams each shape at a real chat rate and opens a thread of finished answers, then reports
-// main-thread, worker and memory costs. Serve each runtime under test at its own --base; two of
+// main-thread, worker and memory costs. For a stream it also reports, per update at p50/p95/p99, the
+// main thread's CPU time (`main`), its longest single task (`task`), the worker's job and the wait
+// for the drawn update. Serve each runtime under test at its own --base; two of
 // them alternate within every round, and the report is the median of each over the rounds.
 import { chromium } from '@playwright/test';
 
@@ -12,6 +14,26 @@ const seconds = Number(arg('seconds', 3));
 const throttle = Number(arg('throttle', 1));
 const profile = process.argv.includes('--profile');
 const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chromium' }), args: ['--js-flags=--expose-gc'] });
+
+const quantiles = (name, values) => {
+  const sorted = values.toSorted((a, b) => a - b);
+  return Object.fromEntries([50, 95, 99].map(p => [`${name}P${p}`, +sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p / 100))].toFixed(2)]));
+};
+/** CPU milliseconds the page's main thread spent between one update's mark and the next. */
+function updateCosts(events) {
+  const marks = events.filter(event => event.name === 'markit-update').sort((a, b) => a.ts - b.ts);
+  const { pid, tid } = marks[0];
+  const main = marks.map(() => 0), task = marks.map(() => 0);
+  let at = 0;
+  for (const event of events.filter(event => event.ph === 'X' && /RunTask$/.test(event.name) && event.pid === pid && event.tid === tid).sort((a, b) => a.ts - b.ts)) {
+    const end = event.ts + event.dur;
+    while (at + 1 < marks.length && marks[at + 1].ts <= event.ts) at++;
+    if (end < marks[0].ts) continue;
+    const ms = (event.tdur ?? event.dur) / 1000;
+    main[at] += ms; task[at] = Math.max(task[at], ms);
+  }
+  return { main, task };
+}
 
 async function measure(base, name, work) {
   const context = await browser.newContext({ viewport: { width: 1200, height: 900 } });
@@ -34,15 +56,18 @@ async function measure(base, name, work) {
   });
   const worker = page.workers()[0];
   await worker.evaluate(() => {
-    globalThis.busy = 0; globalThis.jobs = 0;
+    globalThis.busy = 0; globalThis.jobs = 0; globalThis.each = [];
     const inner = self.onmessage;
-    self.onmessage = async event => { const at = performance.now(); try { await inner(event); } finally { busy += performance.now() - at; jobs++; } };
+    self.onmessage = async event => { const at = performance.now(); try { await inner(event); } finally { const took = performance.now() - at; busy += took; jobs++; each.push(took); } };
   });
   await cdp.send('HeapProfiler.collectGarbage');
   if (profile) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 100 }); await cdp.send('Profiler.start'); }
+  const traced = work.run === stream && !profile;
+  if (traced) await browser.startTracing(page, { categories: ['toplevel', 'devtools.timeline', 'blink.user_timing', '__metadata'] });
   const before = await metrics();
-  const result = await page.evaluate(work.run, work.arg);
+  const { lags, ...result } = await page.evaluate(work.run, work.arg);
   const after = await metrics();
+  const perUpdate = traced ? updateCosts(JSON.parse(await browser.stopTracing()).traceEvents) : null;
   if (profile) {
     const taken = (await cdp.send('Profiler.stop')).profile, nodes = new Map(taken.nodes.map(node => [node.id, node])), self = new Map();
     taken.samples.forEach((id, index) => {
@@ -51,7 +76,7 @@ async function measure(base, name, work) {
     });
     console.error(`${name}\n${[...self].filter(([key]) => !/^\((idle|program)\)/.test(key)).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([key, ms]) => `  ${ms.toFixed(1)} ms  ${key}`).join('\n')}`);
   }
-  const own = await worker.evaluate(() => { gc?.(); return { busy, jobs, ...markitStats() }; });
+  const own = await worker.evaluate(() => { gc?.(); return { busy, jobs, each, ...markitStats() }; });
   await cdp.send('HeapProfiler.collectGarbage');
   await cdp.send('HeapProfiler.collectGarbage');
   const rest = await metrics();
@@ -60,6 +85,7 @@ async function measure(base, name, work) {
     ...result,
     taskMs: ms('TaskDuration'), scriptMs: ms('ScriptDuration'), styleMs: ms('RecalcStyleDuration'), layoutMs: ms('LayoutDuration'),
     workerMs: +own.busy.toFixed(1), jobs: own.jobs, streams: own.streams, wasmMB: +(own.wasmMemory / 1048576).toFixed(1),
+    ...(perUpdate && { ...quantiles('main', perUpdate.main), ...quantiles('task', perUpdate.task), ...quantiles('worker', own.each), ...quantiles('wait', lags) }),
     heapMB: +((rest.JSHeapUsedSize - before.JSHeapUsedSize) / 1048576).toFixed(2), nodes: rest.Nodes - before.Nodes,
   };
   await context.close();
@@ -75,6 +101,7 @@ const stream = async ({ shape, seconds }) => {
   const size = Math.ceil(text.length / steps);
   for (let at = size; at < text.length; at += size) {
     const next = new Promise(resolve => setTimeout(resolve, 25));
+    performance.mark('markit-update');
     const started = performance.now();
     await renderer.render(text.slice(0, at), { finalized: false });
     lags.push(performance.now() - started);
@@ -83,7 +110,7 @@ const stream = async ({ shape, seconds }) => {
   await renderer.render(text);
   await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 50)));
   globalThis.kept = renderer;
-  return { chars: text.length, updates: lags.length };
+  return { chars: text.length, updates: lags.length, lags };
 };
 const mount = async ({ answers }) => {
   const texts = Array.from({ length: answers }, (_, n) => shapes.shapes.mixed().slice(0, 6_000 + (n % 7) * 1_000).replace(/queue/g, `queue${n}`));

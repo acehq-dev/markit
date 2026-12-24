@@ -114,6 +114,20 @@ MarkitInline(markdown: body, flavor: .github,
 - A closed diagram fence calls `renderDiagram(language, source)` once per source; the view it returns replaces the code block at its own height (intrinsic size, Auto Layout or `sizeThatFits`), and `nil` keeps the code block. A fence still streaming is always code.
 - `@mention`, `#123` and commit references (`.github` only) reach `onReference` with kinds `mention`, `issue` and `commit`. `MarkitView`/`MarkitText` take `flavor` and `onTask` too and draw the same text styling; diagrams there stay code.
 
+### Rows laid out in the background
+
+`MarkitAnswerView` (iPhone) and `MarkitInlineView` (Android) show a `MarkitAnswer`: it takes text on any thread, lays it out on its own, and hands the view frames of finished lines, so the main thread neither parses nor measures text. An update keeps every line that did not change.
+
+```swift
+let answer = MarkitAnswer(flavor: .agent)
+view.answer = answer
+answer.setLook(MarkitLook(theme: theme, traits: traits, width: rowWidth))
+answer.append(delta)                                   // any thread
+let frame = answer.frameNow(look)                      // any thread, when the height is needed now
+```
+
+A frame lists `slots`: images and diagrams the host may draw. `setSlotHeight(_:for:)` makes room for one. Call `close()` when the answer is no longer needed.
+
 ### Themes
 
 `MarkitTheme` holds body, heading (levels 1–6), monospace, table and caption fonts (`MarkitFont`: a text style, a font scaled with `UIFontMetrics`, or a fixed font), text/secondary/link colours, code background, header and border, quote bar, table border and header, diff tints, the eight-class syntax palette (`MarkitColorPair` light/dark), indents and spacing. `MarkitTheme.standard` is the built-in look. Keep one theme value per appearance (for example a `static let`); views restyle only when the theme compares unequal.
@@ -132,6 +146,44 @@ let source: NSAttributedString = try Markit.highlightedText(source: file, langua
 
 References are links with `.markitReference`/`.markitReferenceKind` attributes; `MarkitReference(url:)` decodes the link. Math runs carry their source under `.markitRaw` (in `AttributedString` they read as source text, since `Text` cannot draw attachments). `highlightedText` uses the binary transport, so large source files avoid JSON decoding.
 
+## React Native
+
+`<Markit>` sizes itself to its text, so an answer can be one row of a list. Its height is known in the same layout pass as the rest of the screen: rows never appear at a guessed height and jump.
+
+```tsx
+import { Markit, prepareMarkit, type MarkitTheme } from '@markit/react-native';
+
+const dark: MarkitTheme = {
+  dark: true,
+  textSize: 16,
+  colors: { text: '#ececec', link: '#8ab4ff', codeBackground: '#1b1b1d' },
+  fonts: { text: { 400: 'Inter-Regular', 600: 'Inter-SemiBold' }, mono: 'JetBrainsMono-Regular' },
+};
+
+<Markit markdown={text} streaming={!done} theme={dark} flavor="agent"
+  collapseCode={{ above: 22, visibleLines: 20 }}
+  onTask={({ offset, checked }) => save(text.slice(0, offset) + (checked ? 'x' : ' ') + text.slice(offset + 1))} />
+```
+
+- Pass the whole text each time. Text that starts with what was there before is sent piece by piece, straight to native code; React does not render the native view again. Any other text is mounted as a new answer.
+- `follow` takes text that grows between renders, so a streamed piece runs no React at all:
+
+  ```tsx
+  const follow = useCallback((show: (markdown: string) => void) => {
+    show(store.text(id));
+    return store.onText(id, () => show(store.text(id)));
+  }, [store, id]);
+  <Markit markdown={text} streaming follow={follow} />
+  ```
+- Parsing, styling and layout run on a background thread, except the first layout of a row, which React Native's own layout waits for. The main thread only shows finished lines.
+- `prepareMarkit(markdown, width, layout)` lays out a finished answer before its row is mounted. Finished answers that scroll away are kept for a while (48, up to a million characters) and come back without being laid out again.
+- `renderSlot` draws images and finished diagrams with React. The text makes room for the height the element takes; `null` leaves the picture's alternative text or the diagram's source in place. Nothing is fetched here.
+- Keep one theme object per appearance: a theme crosses to native code once and is then only named. Sizes follow the reader's text size setting, also while an answer is on screen.
+- `highlightMarkit(source, language)` colours a source file in the background for a view that draws it by itself: four numbers for every coloured run (start, end, and its colour in light and in dark).
+- `hugs` makes the view as narrow as its text, for chat bubbles.
+
+The package contains the native sources and the built core for both platforms. To build it from this repository, run `./scripts/build-ios.sh` and `./scripts/build-android.sh`, then `npm run vendor` in `platforms/react-native`. `examples/react-native` is an app that shows, tests and measures it.
+
 ## Syntax highlighting
 
 The built-in highlighter is lexical: one forward scan splits the source into contiguous colour runs (comments, strings, numbers, keywords, calls, types, properties, markup tags). Every output reads the same runs: tokens (`highlight`), packed UTF-16 ranges (`highlight_packed`, Wasm `highlightCodePacked`), native documents (`code_document`, `markit_code_binary`, `Markit.highlight`), and fences inside rendered Markdown.
@@ -140,7 +192,7 @@ Languages: TypeScript, TSX, JavaScript, JSX, Python, Bash, Rust, Go, Java, Kotli
 
 Explicit highlight calls colour whole sources up to 8 MiB of UTF-8, with no run-count cliff; larger sources return exact plain text with `plain: true`. Packed output costs 12 bytes per run, and lexer runs 8 bytes per run while a result is alive; TypeScript averages about one run per 10 bytes, so a 4 MiB file is about 400k runs (≈4.7 MiB packed). To bound memory on adversarial input, a source stops colouring after 4,194,304 runs and the rest is one plain run. Large results are not memoized: results over 16,384 runs are rebuilt from runs on every call instead of keeping a token or packed copy, and only sources up to 1 MiB enter the 4 MiB per-thread cache.
 
-Fences inside rendered Markdown keep a budget: a fence over 8,192 runs or 1 MiB renders as exact plain text in the HTML, JSON and native outputs (`render_html`, `parse`, `StreamRenderer::new`, `new_html`, `new_native`). Those stream modes rebuild a fence's whole output on each append, so an unbudgeted fence makes streaming much slower (490 KB TypeScript fence appended line by line, `examples/highlight_bench.rs`: JSON 2.9 s → 9.0 s, native MKNP 0.54 s → 7.0 s). The web stream (`MarkdownStream.web()`, used by `MarkitRenderer`) highlights fences with `highlightCodePacked` and so colours them in full; it already resends the fence on every append, and on that fence full colour took the web stream from 0.40 s to 1.9 s in total, about 0.12 ms more per append over 12k appends.
+Fences inside rendered Markdown keep a budget: a fence over 65,536 runs or 1 MiB renders as exact plain text in the HTML, JSON and native outputs (`render_html`, `parse`, `StreamRenderer::new`, `new_html`, `new_native`). Those stream modes rebuild a fence's whole output on each append, so an unbudgeted fence makes streaming much slower (490 KB TypeScript fence appended line by line, `examples/highlight_bench.rs`: JSON 2.9 s → 9.0 s, native MKNP 0.54 s → 7.0 s). The web stream (`MarkdownStream.web()`, used by `MarkitRenderer`) highlights fences with `highlightCodePacked` and so colours them in full; it already resends the fence on every append, and on that fence full colour took the web stream from 0.40 s to 1.9 s in total, about 0.12 ms more per append over 12k appends.
 
 Timings for whole-file highlighting (ace's 61 KB `packages/fake-daemon/src/daemon.ts` repeated to size; median of cold calls on a 4-core Linux container; `cargo run --release -p markit --example highlight_bench -- file.ts` and `node web/bench/highlight.mjs file.ts`):
 

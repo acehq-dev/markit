@@ -19,7 +19,7 @@ public struct MarkitSpan: Decodable, Sendable {
     struct Fields: Equatable, Sendable {
         var level: Int?, depth: Int?, language: String?, url: String?, file: String?, diff: Bool?
         var light: String?, dark: String?, change: String?, tex: String?, raw: String?, display: Bool?
-        var png: Data?, width: Int?, height: Int?, row: Int?, column: Int?, header: Bool?
+        var png: Data?, width: Int?, height: Int?, drop: Int?, row: Int?, column: Int?, header: Bool?
         var alignment: String?, target: String?, referenceKind: String?
         var alert: String?, label: String?, number: Int?, index: Int?, offset: Int?, checked: Bool?
         var source: String?, tag: String?
@@ -102,6 +102,8 @@ public struct MarkitSpan: Decodable, Sendable {
     public var pngData: Data? { details?.fields.png }
     public var width: Int? { details?.fields.width }
     public var height: Int? { details?.fields.height }
+    /// How much of a formula's `height` is below the baseline of the text around it.
+    public var drop: Int? { details?.fields.drop }
     public var row: Int? { smallCell ? Int(small.a >> 3) : details?.fields.row }
     public var column: Int? { smallCell ? Int(small.b) : details?.fields.column }
     public var header: Bool? { smallCell ? small.a & 1 != 0 : details?.fields.header }

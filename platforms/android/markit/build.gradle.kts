@@ -9,6 +9,9 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     testOptions { targetSdk = 36 }
+    // Timings of a debug build are the debugger's: -PmarkitTestBuildType=release measures what apps run.
+    testBuildType = providers.gradleProperty("markitTestBuildType").getOrElse("debug")
+    buildTypes { release { signingConfig = signingConfigs.getByName("debug") } }
 }
 
 dependencies {

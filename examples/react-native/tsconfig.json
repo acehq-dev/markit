@@ -1,0 +1,5 @@
+{
+  "extends": "@react-native/typescript-config",
+  "compilerOptions": { "types": ["react-native"], "noUncheckedIndexedAccess": true, "exactOptionalPropertyTypes": true, "preserveSymlinks": true },
+  "include": ["src"]
+}

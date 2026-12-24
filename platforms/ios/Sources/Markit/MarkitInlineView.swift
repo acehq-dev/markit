@@ -123,8 +123,7 @@ import UIKit
 
     /// How this view styles and folds text now, to prepare answers of `width`.
     public func look(width: CGFloat) -> MarkitLook {
-        MarkitLook(theme: theme, traits: traitCollection, codeCollapse: codeCollapse, tasksEnabled: onTask != nil,
-                   width: width)
+        MarkitLook(theme: theme, traits: traitCollection, width: width, codeCollapse: codeCollapse, tasksEnabled: onTask != nil)
     }
 
     /// Removes all content, for reuse in another row.

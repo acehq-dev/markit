@@ -25,7 +25,7 @@ thread_local! {
     /// place once the caller has dropped them.
     static LAST: RefCell<Option<(String, Arc<HighlightedCode>)>> = const { RefCell::new(None) };
     static CACHE: RefCell<crate::cache::Cache<(String, String), Arc<HighlightedCode>>> =
-        RefCell::new(crate::cache::Cache::new(4 * 1024 * 1024));
+        const { RefCell::new(crate::cache::Cache::new(4 * 1024 * 1024)) };
 }
 
 /// The two themes every syntax color comes from, built once per process.

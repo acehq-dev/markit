@@ -1,0 +1,32 @@
+apply plugin: "com.android.library"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+def fromApp(String name, fallback) { rootProject.ext.has(name) ? rootProject.ext.get(name) : fallback }
+
+// markit's own Android sources and native library, put there by scripts/vendor.mjs.
+def markit = file("../vendor/android")
+if (!markit.exists()) throw new GradleException("@markit/react-native: vendor/android is missing. In a checkout of markit run `npm run vendor`.")
+
+android {
+  namespace "dev.markit"
+  compileSdk fromApp("compileSdkVersion", 36)
+  defaultConfig {
+    minSdk fromApp("minSdkVersion", 24)
+    consumerProguardFiles "$markit/consumer-rules.pro"
+  }
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+  sourceSets.main {
+    java.srcDirs += ["$markit/java"]
+    jniLibs.srcDirs += ["$markit/jniLibs"]
+  }
+}
+
+kotlin { jvmToolchain(17) }
+
+dependencies {
+  implementation "com.facebook.react:react-android"
+}

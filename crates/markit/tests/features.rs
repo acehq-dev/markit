@@ -147,6 +147,16 @@ fn math_has_native_pixels_and_web_paths_with_source_copy_metadata() {
 }
 
 #[test]
+fn math_says_how_far_it_reaches_below_the_line() {
+    let flat = render_math("x", false).unwrap();
+    let deep = render_math(r"\frac{a}{b}", false).unwrap();
+    let tail = render_math("y", false).unwrap();
+    assert!(flat.drop <= 1, "{}", flat.drop);
+    assert!(tail.drop > flat.drop && tail.drop < tail.height);
+    assert!(deep.drop > tail.drop && deep.drop < deep.height);
+}
+
+#[test]
 fn math_leaves_code_currency_escaped_dollars_and_invalid_tex_alone() {
     let document = parse("Pay $5 and $10. `$x$`\n\n```text\n\\(z\\)\n```\n\nUnfinished \\(x and invalid \\(\\unknowncommand{\\)\n");
     assert!(!document
@@ -263,7 +273,7 @@ fn streaming_reuses_settled_blocks_and_reset_discards_old_source() {
 }
 
 #[test]
-#[allow(clippy::chunks_exact_to_as_chunks)]
+#[allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
 fn compact_highlighting_matches_owned_tokens_and_native_utf16_spans() {
     for (source, language) in [
         ("const x = \"😀\";\n/* café */ fn()", "ts"),

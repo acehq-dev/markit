@@ -87,7 +87,7 @@ struct TableLayout: @unchecked Sendable {
 
     // MARK: Reading
 
-    private static func places(in document: MarkitDocument, range: NSRange) -> [Place] {
+    static func places(in document: MarkitDocument, range: NSRange) -> [Place] {
         let places: [Place] = document.spans.compactMap { span in
             guard span.type == .tableCell, span.start >= range.location, span.end <= NSMaxRange(range), span.end >= span.start else { return nil }
             return Place(range: span.range, row: span.row ?? 0, column: max(0, span.column ?? 0), header: span.header ?? false,
@@ -102,7 +102,7 @@ struct TableLayout: @unchecked Sendable {
     /// Text of the cells from `first` on. Spans and cells are both in document
     /// order, so each span goes straight to its cells instead of every cell
     /// looking through every span.
-    private static func styled(_ all: [Place], from first: Int, of document: MarkitDocument, styler: MarkitStyler) -> [NSAttributedString] {
+    static func styled(_ all: [Place], from first: Int, of document: MarkitDocument, styler: MarkitStyler) -> [NSAttributedString] {
         let cells = all[first...]
         guard let head = cells.first, let tail = cells.last else { return [] }
         var spans = [[MarkitSpan]](repeating: [], count: cells.count)
@@ -136,7 +136,7 @@ struct TableLayout: @unchecked Sendable {
 
     // MARK: Measuring
 
-    private static func width(of text: NSAttributedString, theme: MarkitTheme) -> CGFloat {
+    static func width(of text: NSAttributedString, theme: MarkitTheme) -> CGFloat {
         let limit = theme.tableColumns == .natural ? theme.tableMaxColumnWidth : CGFloat.greatestFiniteMagnitude
         return min(limit, ceil(text.boundingRect(with: CGSize(width: limit, height: .greatestFiniteMagnitude),
                                                  options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).width))

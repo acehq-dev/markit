@@ -95,8 +95,7 @@ fn long_fences_extend_instead_of_resending() {
     let plain: String = (0..200)
         .map(|i| format!("plain text line {i} ✓\n"))
         .collect();
-    // More than 8192 lexical runs: the fence falls back to plain mid-stream.
-    let dense: String = (0..3000).map(|i| format!("a{i}(1,\"s\");\n")).collect();
+    let dense: String = (0..400).map(|i| format!("a{i}(1,\"s\");\n")).collect();
     let cases = [
         (
             "rust",
@@ -187,4 +186,27 @@ fn extension_patches_stay_small() {
         }
     }
     assert!(largest < 1024, "extension patch grew to {largest} bytes");
+}
+
+#[test]
+fn a_fence_keeps_its_colours_until_65536_runs_and_then_turns_plain_mid_stream() {
+    let line = |i: usize| format!("a{i}(1,\"s\");\n");
+    let coloured = |source: &str| {
+        let document: Value = serde_json::from_str(&markit::render_document_json(source)).unwrap();
+        document["spans"].as_array().unwrap().len() > 2
+    };
+    let (mut low, mut high) = (3_000, 40_000);
+    let fence = |count: usize| format!("```js\n{}", (0..count).map(line).collect::<String>());
+    assert!(coloured(&fence(low)) && !coloured(&fence(high)));
+    while high - low > 1 {
+        let middle = (low + high) / 2;
+        if coloured(&fence(middle)) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    let mut parts = vec![fence(high - 4)];
+    parts.extend((high - 4..high + 4).map(line));
+    check(&parts, "past the limit");
 }

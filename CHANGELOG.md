@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+- New `@markit/react-native`: one Markdown component with the same props on iPhone and Android, drawn by native text. New text goes straight from JavaScript to a background thread, with `follow` without a React render. See [React Native](docs/integration.md#react-native).
+- Android: `MarkitInlineView` sizes itself to its text, so an answer can be a row of a list. `MarkitAnswer` parses, styles and lays text out on a background thread, and the main thread only shows finished lines. Holding code selects across the whole block.
+- iOS: `MarkitAnswerView` does the same with a `MarkitAnswer`. `MarkitInlineView` and `MarkitView` are unchanged.
+- iOS and Android: formulas stand on the baseline of the text around them. They sat too low, more so the taller the formula.
+- iOS: emphasis slants a font that has no italic face. It used to stay upright.
+- iOS: a code block has no extra space under its last line.
+- Code keeps its colours up to 65,536 coloured runs in one block, up from 8,192 (about 1,200 lines).
+- iOS: `MarkitTheme` gains `codeLineSpacing`, `codeHeaderHeight`, `inlineCodeRadius` and `borderWidth`, used by `MarkitAnswerView`.
+
 ## 0.4.0
 
 - A long list or table that is still being written costs only its last items on each update, not the whole list. Parsing 200 items streamed in 60-character pieces went from about 125 to 3.5 ms, and a 300-row table from about 90 to 5 ms. The updates sent to the page or app are 25 to 45 times smaller.

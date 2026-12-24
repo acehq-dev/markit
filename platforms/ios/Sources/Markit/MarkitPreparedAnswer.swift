@@ -1,28 +1,6 @@
 #if canImport(UIKit)
 import UIKit
 
-/// How a `MarkitInlineView` styles its text: what an answer is prepared for.
-/// Fonts, colours and trait collections do not change once made.
-public struct MarkitLook: @unchecked Sendable, Equatable {
-    let theme: MarkitTheme
-    let traits: UITraitCollection
-    let codeCollapse: MarkitCodeCollapse?
-    let tasksEnabled: Bool
-    public let width: CGFloat
-
-    public static func == (a: Self, b: Self) -> Bool {
-        a.width == b.width && a.traits.preferredContentSizeCategory == b.traits.preferredContentSizeCategory
-            && a.traits.userInterfaceStyle == b.traits.userInterfaceStyle && a.tasksEnabled == b.tasksEnabled
-            && a.codeCollapse == b.codeCollapse && a.theme == b.theme
-    }
-
-    var styler: MarkitStyler {
-        var styler = MarkitStyler(theme: theme, traits: traits)
-        styler.tasksEnabled = tasksEnabled
-        return styler
-    }
-}
-
 /// A parsed answer with its text styled and laid out. Making one is most of
 /// the work of opening an answer and can happen on any thread; showing it with
 /// `MarkitInlineView.setDocument(_:)` creates the views. The laid-out text goes

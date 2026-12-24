@@ -7,7 +7,7 @@ import java.nio.ByteOrder
 /** Reader for MKNP v2 stream patches and their MKBP v1 documents (docs/binary-transport.md). */
 internal object NativePatchReader {
     /** The renderer's eight syntax classes. Runs of one class share its fields. */
-    private val palette = listOf(
+    val palette = listOf(
         "#24292f" to "#c9d1d9", "#6e7781" to "#8b949e", "#0a3069" to "#a5d6ff", "#0550ae" to "#79c0ff",
         "#cf222e" to "#ff7b72", "#8250df" to "#d2a8ff", "#953800" to "#ffa657", "#116329" to "#7ee787",
     ).map { (light, dark) -> mapOf<String, Any>("light" to light, "dark" to dark) }
@@ -107,7 +107,7 @@ internal object NativePatchReader {
                     kind = "math"
                     val (start, size) = blob(a(3))
                     fields = mapOf("tex" to string(a(0)), "raw" to string(a(1)), "display" to (a(2) != 0),
-                        "png" to Base64.encodeToString(bytes, start, size, Base64.NO_WRAP), "width" to a(4), "height" to a(5))
+                        "png" to Base64.encodeToString(bytes, start, size, Base64.NO_WRAP), "width" to a(4), "height" to a(5), "drop" to a(6))
                 }
                 20 -> { kind = "table_cell"; fields = mapOf("row" to a(0), "column" to a(1), "header" to (a(2) != 0), "alignment" to string(a(3))) }
                 21 -> { kind = "syntax"; fields = mapOf("light" to "#%06x".format(a(0)), "dark" to "#%06x".format(a(1))) }
