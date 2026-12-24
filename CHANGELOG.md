@@ -7,6 +7,7 @@
 - iOS: `MarkitAnswerView` does the same with a `MarkitAnswer`. `MarkitInlineView` and `MarkitView` are unchanged.
 - iOS and Android: formulas stand on the baseline of the text around them. They sat too low, more so the taller the formula.
 - iOS: emphasis slants a font that has no italic face. It used to stay upright.
+- iOS: a code block has no extra space under its last line.
 - Code keeps its colours up to 65,536 coloured runs in one block, up from 8,192 (about 1,200 lines).
 - iOS: `MarkitTheme` gains `codeLineSpacing`, `codeHeaderHeight`, `inlineCodeRadius` and `borderWidth`, used by `MarkitAnswerView`.
 

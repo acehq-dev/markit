@@ -183,6 +183,38 @@ import XCTest
         XCTAssertEqual(panel.content.pieces[0].drawing.fills.filter(\.spreads).count, 2)
     }
 
+    func testEveryStepOfAStreamIsLaidOutLikeTheWholeText() throws {
+        let part = { (at: Int) in
+            "## Part \(at)\n\nSome **bold** text, _emphasis_, `inline` and [a link](https://example.com/\(at)). \(String(repeating: "Words that wrap over lines. ", count: 6))"
+                + "\n\n- one\n- two\n  - nested \(at)\n\n> A quote with `code`.\n\n```swift\nlet value\(at) = [1, 2, 3].map { $0 * \(at) } // note\nprint(value\(at))\n```\n\n"
+        }
+        let text = Array((0..<4).map(part).joined())
+        for (width, size) in [(CGFloat(358), 24), (370, 7), (330, 60)] {
+            let answer = MarkitAnswer(flavor: .agent), look = look(width)
+            for at in stride(from: 0, to: text.count, by: size) {
+                let end = min(at + size, text.count)
+                answer.append(String(text[at..<end]))
+                let streamed = try XCTUnwrap(answer.frameNow(look))
+                let whole = MarkitAnswer(flavor: .agent)
+                whole.append(String(text[..<end]))
+                let fresh = try XCTUnwrap(whole.frameNow(look))
+                let places = { (frame: MarkitFrame) in frame.items.map { "\($0.top) \($0.height) \($0.piece.map { "\($0.start)-\($0.end)" } ?? "")" } }
+                XCTAssertEqual(places(streamed), places(fresh), "after \(end) characters at \(width)")
+                if places(streamed) != places(fresh) { print(String(text[max(0, end - 120)..<end])); return }
+            }
+        }
+    }
+
+    func testCodeHasNoLineSpacingUnderItsLastLine() throws {
+        var tight = MarkitTheme(), loose = MarkitTheme()
+        tight.codeLineSpacing = 0; loose.codeLineSpacing = 12
+        let height = { (lines: Int, theme: MarkitTheme) in
+            try self.frame("```ts\n" + (0..<lines).map { "+a\($0)" }.joined(separator: "\n") + "\n```", self.look(theme: theme)).height
+        }
+        XCTAssertEqual(try height(1, loose), try height(1, tight), accuracy: 0.5)
+        XCTAssertEqual(try height(6, loose), try height(6, tight) + 5 * 12, accuracy: 0.5)
+    }
+
     func testMoreTextLeavesEarlierPiecesAlone() throws {
         let shapes: [(String, String, String)] = [
             ("prose", String(repeating: "- item with words\n", count: 60), "- one more\n"),

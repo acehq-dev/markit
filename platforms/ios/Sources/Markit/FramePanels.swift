@@ -33,7 +33,9 @@ extension FrameBuilder {
             let same = sameWidth && before?.content.folded == content.folded && before?.content.lineStarts.count == starts.count
             content.footer = same ? before?.content.footer : footer(open ? "Collapse" : "Show all \(starts.count) lines", width: width)
         }
-        let bottom = content.top + (content.pieces.last.map { $0.top + $0.height } ?? 0) + look.up(theme.codeInsets.bottom)
+        // The space between lines is not wanted after the last.
+        let lines = look.up(CGFloat(shown) * (codeLine + theme.codeLineSpacing) - theme.codeLineSpacing)
+        let bottom = content.top + max(0, lines) + look.up(theme.codeInsets.bottom)
         let height = bottom + (content.footer?.piece.height ?? 0)
         if let before, change == nil, sameWidth, before.plan == plan, before.height == height, before.content.folded == content.folded { return before }
         return LaidBlock.Panel(document: document, plan: plan, left: left, width: width, height: height, content: content)
@@ -68,7 +70,8 @@ extension FrameBuilder {
                 guard let color = styler.diffColor(span) else { continue }
                 // Neighbouring lines meet, so a changed run is one band.
                 let from = lineIndex(of: max(span.start, first) - start, starts) - line, to = lineIndex(of: min(span.end, last) - start - 1, starts) - line
-                sketch.band(from: y - top + CGFloat(from) * pitch, to: y - top + CGFloat(to + 1) * pitch, color)
+                let under = line + to + 1 == shown ? theme.codeLineSpacing : 0
+                sketch.band(from: y - top + CGFloat(from) * pitch, to: y - top + CGFloat(to + 1) * pitch - under, color)
             }
             _ = draw(styler.code(text, range: range, marks: marks[next..<end], height: codeLine), width: nil, shift: y - top, into: &sketch)
             result.append(Piece(sketch.finish(), top: top, height: look.up(y + height) - top, count: count, start: first - start, end: last - start))
