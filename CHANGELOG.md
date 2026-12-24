@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - New `@markit/react-native`: one Markdown component with the same props on iPhone and Android, drawn by native text. New text goes straight from JavaScript to a background thread, with `follow` without a React render. See [React Native](docs/integration.md#react-native).
 - Android: `MarkitInlineView` sizes itself to its text, so an answer can be a row of a list. `MarkitAnswer` parses, styles and lays text out on a background thread, and the main thread only shows finished lines. Holding code selects across the whole block.
