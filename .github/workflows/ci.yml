@@ -13,7 +13,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: cargo fmt --all --check
@@ -21,6 +21,7 @@ jobs:
       - run: cargo test --workspace --all-features --locked
       - run: cargo install wasm-bindgen-cli --version "$(cargo tree -p markit-wasm --depth 1 | sed -n 's/.*wasm-bindgen v\([^ ]*\).*/\1/p')" --locked
       - run: ./scripts/build-web.sh
+      - run: npm --prefix platforms/react-native test
       - run: npm --prefix web ci
       - run: cd web && npx playwright install --with-deps chromium
       - run: npm --prefix web test

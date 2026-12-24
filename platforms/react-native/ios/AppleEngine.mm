@@ -13,7 +13,9 @@ class AppleEngine final : public Engine {
   AppleEngine(long serial, int name, const std::string &markdown, bool finished, int flavor)
   {
     answer_ = [[MarkitHostedAnswer alloc] initWithName:name
-                                              markdown:[NSString stringWithUTF8String:markdown.c_str()] ?: @""
+                                              markdown:[[NSString alloc] initWithBytes:markdown.data()
+                                                                                length:markdown.size()
+                                                                              encoding:NSUTF8StringEncoding] ?: @""
                                               finished:finished
                                                 flavor:flavor
                                                resized:^(NSInteger ticket, CGSize size) {

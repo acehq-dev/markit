@@ -66,6 +66,20 @@ view.close()
 
 Views patch settled rows in place and recycle code/table cells. Highlight large sources off the UI thread, then `setDocument(Markit.highlight(source, language))`.
 
+## React Native
+
+`@markit/react-native` is one component with the same props on iPhone and Android. Native text draws the answer; the app's JavaScript only passes on what is new.
+
+```tsx
+import { Markit } from '@markit/react-native';
+
+<Markit markdown={message.text} streaming={!message.done} flavor="agent" theme={theme}
+  onLink={openLink} onReference={({ kind, target }) => openReference(kind, target)}
+  renderSlot={slot => slot.kind === 'diagram' ? <Diagram source={slot.source} width={slot.width} /> : null} />
+```
+
+It needs React Native 0.82 or later with the New Architecture, iOS 15.1 and Android 7. See [React Native](docs/integration.md#react-native).
+
 ## Performance
 
 `cargo bench -p markit --bench throughput`, release profile, Apple Silicon:

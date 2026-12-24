@@ -9,9 +9,10 @@
 #   markit-web-<version>.tgz     the @markit/web npm package (renderer, worker, Wasm, types, licences)
 #   markit-ios-<version>.zip     the Swift package (platforms/ios) with MarkitCore.xcframework built
 #   markit-android-<version>.zip the Gradle library (platforms/android) with both JNI ABIs built
+#   markit-react-native-<version>.tgz  the @markit/react-native package with both platforms built
 #   SHA256SUMS                   checksums of every artifact
 #
-# The version is Cargo.toml's, and web/package.json must match. The tree must be clean, so a
+# The version is Cargo.toml's, and both package.json files must match. The tree must be clean, so a
 # release is exactly a commit. Toolchains are named, not taken from PATH: WEB_TOOLCHAIN (default
 # 1.95.0) needs the wasm32 target and wasm-bindgen-cli at Cargo.lock's version; IOS_TOOLCHAIN
 # (default 1.91.1) needs the iOS targets, and stays older because Xcode's linker can't read
@@ -24,11 +25,13 @@ publish=false
 [ "${1:-}" = "--publish" ] && publish=true
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
-web_version=$(node -p 'require("./web/package.json").version')
-if [ -z "$version" ] || [ "$version" != "$web_version" ]; then
-  echo "Cargo.toml ($version) and web/package.json ($web_version) must name the same version" >&2
-  exit 1
-fi
+for package in web platforms/react-native; do
+  package_version=$(node -p "require('./$package/package.json').version")
+  if [ -z "$version" ] || [ "$version" != "$package_version" ]; then
+    echo "Cargo.toml ($version) and $package/package.json ($package_version) must name the same version" >&2
+    exit 1
+  fi
+done
 if ! git diff --quiet HEAD || [ -n "$(git ls-files --others --exclude-standard)" ]; then
   echo "Commit or remove local changes first: a release is exactly one commit" >&2
   exit 1
@@ -109,6 +112,26 @@ else
   echo "Skipping Android: no NDK found (set ANDROID_HOME or ANDROID_NDK_HOME)" >&2
 fi
 
+if [ -n "${ios_archive:-}" ] && [ -n "${android_archive:-}" ]; then
+  echo "== React Native"
+  # npm names a scoped package's archive markit-react-native-<version>.tgz; prepack vendors both platforms.
+  (cd platforms/react-native && npm pack --silent --pack-destination "../../$out" >/dev/null)
+  native_archive="$out/markit-react-native-$version.tgz"
+  [ -f "$native_archive" ] || { echo "npm pack did not write $native_archive" >&2; exit 1; }
+  native_files=$(tar -tzf "$native_archive")
+  for required in package/src/index.ts package/MarkitReactNative.podspec package/licenses/THIRD_PARTY_NOTICES.md \
+    package/vendor/ios/MarkitCore.xcframework/Info.plist package/vendor/ios/Sources/MarkitAnswerView.swift \
+    package/vendor/android/jniLibs/arm64-v8a/libmarkit_ffi.so package/vendor/android/jniLibs/x86_64/libmarkit_ffi.so \
+    package/vendor/android/java/dev/markit/MarkitInlineView.kt; do
+    grep -qx "$required" <<<"$native_files" || {
+      echo "$native_archive is missing $required" >&2
+      exit 1
+    }
+  done
+else
+  echo "Skipping React Native: it needs both the iOS and the Android build" >&2
+fi
+
 (cd "$out" && shasum -a 256 markit-* > SHA256SUMS)
 cat "$out/SHA256SUMS"
 
@@ -121,5 +144,5 @@ if $publish; then
   gh release create "$tag" "$out"/markit-* "$out/SHA256SUMS" \
     --target "$(git rev-parse HEAD)" \
     --title "markit $version" \
-    --notes "Prebuilt markit $version from $(git rev-parse --short HEAD): the @markit/web package (renderer, worker, Wasm, types and licences), the iOS Swift package with MarkitCore.xcframework, and the Android Gradle library with arm64-v8a and x86_64 JNI libraries. Checksums are in SHA256SUMS."
+    --notes "Prebuilt markit $version from $(git rev-parse --short HEAD): the @markit/web package (renderer, worker, Wasm, types and licences), the iOS Swift package with MarkitCore.xcframework, the Android Gradle library with arm64-v8a and x86_64 JNI libraries, and the @markit/react-native package with both. Checksums are in SHA256SUMS."
 fi
