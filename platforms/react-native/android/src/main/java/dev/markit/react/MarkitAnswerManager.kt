@@ -48,6 +48,7 @@ internal class MarkitAnswerManager : SimpleViewManager<MarkitInlineView>(), Mark
     override fun setFinished(view: MarkitInlineView, value: Boolean) = Unit
     override fun setFlavor(view: MarkitInlineView, value: Int) = Unit
     override fun setTheme(view: MarkitInlineView, value: Int) = Unit
+    override fun setTextScale(view: MarkitInlineView, value: Float) = Unit
     override fun setCollapseAbove(view: MarkitInlineView, value: Int) = Unit
     override fun setVisibleLines(view: MarkitInlineView, value: Int) = Unit
     override fun setHugs(view: MarkitInlineView, value: Boolean) = Unit

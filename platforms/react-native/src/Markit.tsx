@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { continues, give, keeps, send } from './answer';
 import MarkitAnswer, { type NativeProps } from './specs/MarkitAnswerNativeComponent';
 import NativeMarkit from './specs/NativeMarkit';
@@ -80,6 +80,7 @@ export const Markit = memo(function Markit({
 
   const [placed, place] = useState<{ name: number; slots: Slots } | null>(null);
   const number = themeNumber(theme);
+  const { fontScale } = useWindowDimensions();
   const above = collapseCode?.above ?? 0;
   const visibleLines = collapseCode?.visibleLines ?? 0;
   const tasks = onTask !== undefined;
@@ -93,6 +94,7 @@ export const Markit = memo(function Markit({
       finished={given.finished}
       flavor={flavors[flavor]}
       theme={number}
+      textScale={fontScale}
       collapseAbove={above}
       visibleLines={visibleLines}
       hugs={hugs}
@@ -105,7 +107,7 @@ export const Markit = memo(function Markit({
       onFailure={({ nativeEvent }) => handlers.current.onError?.(nativeEvent.message)}
       onSlots={({ nativeEvent }) => place({ name: given.name, slots: nativeEvent.slots })}
     />
-  ), [given, flavor, number, above, visibleLines, hugs, selectable, tasks, draws]);
+  ), [given, flavor, number, fontScale, above, visibleLines, hugs, selectable, tasks, draws]);
 
   const slots = renderSlot && placed?.name === given.name ? placed.slots : [];
   return (

@@ -25,6 +25,8 @@ export interface NativeProps extends ViewProps {
   finished: boolean;
   flavor: CodegenTypes.Int32;
   theme: CodegenTypes.Int32;
+  /** The reader's text size. The native side knows it too; a new one here asks for a new layout. */
+  textScale: CodegenTypes.Float;
   collapseAbove: CodegenTypes.Int32;
   visibleLines: CodegenTypes.Int32;
   hugs: boolean;

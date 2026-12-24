@@ -10,6 +10,8 @@ namespace markit {
 /** What an answer's layout depends on besides its width. */
 struct Look {
   int theme{0};
+  /** Only asks for a new layout when it changes: each engine reads the system's own setting. */
+  float textScale{1};
   int collapseAbove{0};
   int visibleLines{0};
   bool tasks{false};

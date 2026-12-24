@@ -11,7 +11,7 @@ const char MarkitAnswerComponentName[] = "MarkitAnswer";
 namespace {
 
 markit::Look lookOf(const MarkitAnswerProps& props) {
-  return {props.theme, props.collapseAbove, props.visibleLines, props.tasks, props.draws};
+  return {props.theme, static_cast<float>(props.textScale), props.collapseAbove, props.visibleLines, props.tasks, props.draws};
 }
 
 /**
