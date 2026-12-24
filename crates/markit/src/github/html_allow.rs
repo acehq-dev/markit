@@ -189,11 +189,7 @@ pub(crate) fn safe_element(tag: &str, attrs: &[(String, String)]) -> Option<Safe
                 kept.push(("dir", dir.into()));
             }
         }
-        "details" => {
-            if get("open").is_some() {
-                kept.push(("open", String::new()));
-            }
-        }
+        "details" if get("open").is_some() => kept.push(("open", String::new())),
         "img" => {
             let src = get("src").and_then(safe_media_url).unwrap_or_default();
             kept.push(("data-markit-src", src));

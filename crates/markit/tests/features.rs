@@ -273,7 +273,7 @@ fn streaming_reuses_settled_blocks_and_reset_discards_old_source() {
 }
 
 #[test]
-#[allow(clippy::chunks_exact_to_as_chunks)]
+#[allow(unknown_lints, clippy::chunks_exact_to_as_chunks)]
 fn compact_highlighting_matches_owned_tokens_and_native_utf16_spans() {
     for (source, language) in [
         ("const x = \"😀\";\n/* café */ fn()", "ts"),
