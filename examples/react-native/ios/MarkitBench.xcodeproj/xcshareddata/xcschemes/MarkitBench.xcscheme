@@ -32,9 +32,9 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "00E356ED1AD99517003FC87E"
-               BuildableName = "MarkitBenchTests.xctest"
-               BlueprintName = "MarkitBenchTests"
+               BlueprintIdentifier = "C87DB277E1CE2689A292CDC9"
+               BuildableName = "MarkitBenchUITests.xctest"
+               BlueprintName = "MarkitBenchUITests"
                ReferencedContainer = "container:MarkitBench.xcodeproj">
             </BuildableReference>
          </TestableReference>

@@ -13,7 +13,19 @@
 		78A3488312622D8ECED5B6B4 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */; };
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
 		87C27EB9CD4A610F24CD19F0 /* Bench.mm in Sources */ = {isa = PBXBuildFile; fileRef = 267711DB2B4A8C0BF8331564 /* Bench.mm */; };
+		BB622AA97132C5A8E96B246B /* TouchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3431FE8240DB5F46D3E3A5B8 /* TouchTests.swift */; };
+		ED19322036061B555D268CBE /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A83976AA1F172FF9C1493180 /* Foundation.framework */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		2A88AE0DFCDE4B69FF3ACDCF /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 13B07F861A680F5B00A75B9A;
+			remoteInfo = MarkitBench;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		13B07F961A680F5B00A75B9A /* MarkitBench.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MarkitBench.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -21,11 +33,14 @@
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = MarkitBench/Info.plist; sourceTree = "<group>"; };
 		13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = PrivacyInfo.xcprivacy; path = MarkitBench/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		267711DB2B4A8C0BF8331564 /* Bench.mm */ = {isa = PBXFileReference; includeInIndex = 1; name = Bench.mm; path = MarkitBench/Bench.mm; sourceTree = "<group>"; };
+		3431FE8240DB5F46D3E3A5B8 /* TouchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TouchTests.swift; sourceTree = "<group>"; };
 		3B4392A12AC88292D35C810B /* Pods-MarkitBench.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MarkitBench.debug.xcconfig"; path = "Target Support Files/Pods-MarkitBench/Pods-MarkitBench.debug.xcconfig"; sourceTree = "<group>"; };
+		463989074C33C0B7CBE147D7 /* MarkitBenchUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MarkitBenchUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5709B34CF0A7D63546082F79 /* Pods-MarkitBench.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MarkitBench.release.xcconfig"; path = "Target Support Files/Pods-MarkitBench/Pods-MarkitBench.release.xcconfig"; sourceTree = "<group>"; };
 		5DCACB8F33CDC322A6C60F78 /* libPods-MarkitBench.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-MarkitBench.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		761780EC2CA45674006654EE /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = MarkitBench/AppDelegate.swift; sourceTree = "<group>"; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = MarkitBench/LaunchScreen.storyboard; sourceTree = "<group>"; };
+		A83976AA1F172FF9C1493180 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
@@ -35,6 +50,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				0C80B921A6F3F58F76C31292 /* libPods-MarkitBench.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8E9122AEC82A0BD2FFE2C618 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				ED19322036061B555D268CBE /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -59,8 +82,18 @@
 			children = (
 				ED297162215061F000B7C4FE /* JavaScriptCore.framework */,
 				5DCACB8F33CDC322A6C60F78 /* libPods-MarkitBench.a */,
+				94651137D958E7F60ADCD4C4 /* iOS */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		794C5AE1BB56A56B247E15DD /* MarkitBenchUITests */ = {
+			isa = PBXGroup;
+			children = (
+				3431FE8240DB5F46D3E3A5B8 /* TouchTests.swift */,
+			);
+			name = MarkitBenchUITests;
+			path = MarkitBenchUITests;
 			sourceTree = "<group>";
 		};
 		832341AE1AAA6A7D00B99B32 /* Libraries */ = {
@@ -78,6 +111,7 @@
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
 				BBD78D7AC51CEA395F1C20DB /* Pods */,
+				794C5AE1BB56A56B247E15DD /* MarkitBenchUITests */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -88,8 +122,17 @@
 			isa = PBXGroup;
 			children = (
 				13B07F961A680F5B00A75B9A /* MarkitBench.app */,
+				463989074C33C0B7CBE147D7 /* MarkitBenchUITests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		94651137D958E7F60ADCD4C4 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				A83976AA1F172FF9C1493180 /* Foundation.framework */,
+			);
+			name = iOS;
 			sourceTree = "<group>";
 		};
 		BBD78D7AC51CEA395F1C20DB /* Pods */ = {
@@ -125,6 +168,24 @@
 			productReference = 13B07F961A680F5B00A75B9A /* MarkitBench.app */;
 			productType = "com.apple.product-type.application";
 		};
+		C87DB277E1CE2689A292CDC9 /* MarkitBenchUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6D29DDCB8BB629CA8F625037 /* Build configuration list for PBXNativeTarget "MarkitBenchUITests" */;
+			buildPhases = (
+				3FC2E678D5850CE8AE0A4C81 /* Sources */,
+				8E9122AEC82A0BD2FFE2C618 /* Frameworks */,
+				6CFDBA8F186E96B3E31D0EB9 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				3662E54E3C620124012B0A8D /* PBXTargetDependency */,
+			);
+			name = MarkitBenchUITests;
+			productName = MarkitBenchUITests;
+			productReference = 463989074C33C0B7CBE147D7 /* MarkitBenchUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -152,6 +213,7 @@
 			projectRoot = "";
 			targets = (
 				13B07F861A680F5B00A75B9A /* MarkitBench */,
+				C87DB277E1CE2689A292CDC9 /* MarkitBenchUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -164,6 +226,13 @@
 				81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				78A3488312622D8ECED5B6B4 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6CFDBA8F186E96B3E31D0EB9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -254,7 +323,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		3FC2E678D5850CE8AE0A4C81 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BB622AA97132C5A8E96B246B /* TouchTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		3662E54E3C620124012B0A8D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = MarkitBench;
+			target = 13B07F861A680F5B00A75B9A /* MarkitBench */;
+			targetProxy = 2A88AE0DFCDE4B69FF3ACDCF /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		13B07F941A680F5B00A75B9A /* Debug */ = {
@@ -312,6 +398,39 @@
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VERSIONING_SYSTEM = "apple-generic";
+			};
+			name = Release;
+		};
+		6B9E5CC2A6820E72BD634F8B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				PRODUCT_BUNDLE_IDENTIFIER = org.reactjs.native.example.MarkitBenchUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = MarkitBench;
+			};
+			name = Debug;
+		};
+		7F006A898A06C39537807ADD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				PRODUCT_BUNDLE_IDENTIFIER = org.reactjs.native.example.MarkitBenchUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = MarkitBench;
+				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;
 		};
@@ -481,6 +600,15 @@
 			buildConfigurations = (
 				13B07F941A680F5B00A75B9A /* Debug */,
 				13B07F951A680F5B00A75B9A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6D29DDCB8BB629CA8F625037 /* Build configuration list for PBXNativeTarget "MarkitBenchUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7F006A898A06C39537807ADD /* Release */,
+				6B9E5CC2A6820E72BD634F8B /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -125,7 +125,7 @@ import XCTest
 
     /// A picture to look at, when `MARKIT_BENCH` names a folder.
     func testPicture() throws {
-        let folder = try XCTUnwrap(ProcessInfo.processInfo.environment["MARKIT_BENCH"].flatMap { $0.isEmpty ? nil : $0 } ?? { throw XCTSkip("Set MARKIT_BENCH to a folder") }())
+        guard let folder = ProcessInfo.processInfo.environment["MARKIT_BENCH"], !folder.isEmpty else { throw XCTSkip("Set MARKIT_BENCH to a folder") }
         let made = try frame(Self.everything, look())
         let view = MarkitAnswerView(frame: CGRect(x: 0, y: 0, width: 358, height: made.height))
         view.show(made)
@@ -256,6 +256,22 @@ import XCTest
         _ = answer.frameNow(look)
         answer.append("two", finished: true)
         XCTAssertEqual(answer.frameNow(look)?.documents.map(\.text).joined(), try frame("one\n\ntwo", look).documents.map(\.text).joined())
+    }
+
+    func testVoiceOverKeepsItsPlaceWhileTheAnswerGrows() throws {
+        let answer = MarkitAnswer(flavor: .agent), look = look()
+        answer.append("# Title\n\n[a link](https://example.com) here\n\n```ts\nconst a = 1;\n```\n\n")
+        let view = MarkitAnswerView(frame: CGRect(x: 0, y: 0, width: 358, height: 400))
+        view.show(try XCTUnwrap(answer.frameNow(look)))
+        weak var title = view.accessibilityElements?.first as? NSObject
+        XCTAssertEqual(title?.accessibilityLabel, "Title")
+        XCTAssertEqual(title?.accessibilityTraits, .header)
+        let all = (view.accessibilityElements as? [NSObject]) ?? []
+        XCTAssertEqual(all.compactMap(\.accessibilityLabel), ["Title", "a link here", "Copy code", "const a = 1;"])
+        XCTAssertEqual(all[1].accessibilityCustomActions?.map(\.name), ["a link"])
+        answer.append("more")
+        view.show(try XCTUnwrap(answer.frameNow(look)))
+        XCTAssertIdentical(view.accessibilityElements?.first as? NSObject, title)
     }
 
     func testSelectingTakesOverTheTextInPlace() throws {

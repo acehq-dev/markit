@@ -1,6 +1,6 @@
 import { Markit, type MarkitTheme } from '@markit/react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { answers, mixed } from './texts';
 
 const everything = `# Everything
@@ -16,7 +16,7 @@ Some **bold**, _emphasis_, \`inline/code.ts\` and [a link](https://example.com).
 
 \`\`\`ts
 const a = 1; // note
-await load("x");
+await load("x", { retries: 3, timeout: 1000, signal: controller.signal, headers: { accept: "text/plain" } });
 \`\`\`
 
 \`\`\`mermaid
@@ -52,7 +52,7 @@ export function Demo({ theme }: { theme: MarkitTheme }) {
         theme={theme}
         flavor="agent"
         testID="everything"
-        onLink={url => { tap(url); void Linking.openURL(url); }}
+        onLink={tap}
         onReference={({ kind, target }) => tap(`${kind} ${target}`)}
         onTask={task => tap(`task ${task.index} ${String(task.checked)}`)}
         renderSlot={({ kind, name }) => <View style={styles.slot}><Text style={words}>{kind}: {name}</Text></View>}

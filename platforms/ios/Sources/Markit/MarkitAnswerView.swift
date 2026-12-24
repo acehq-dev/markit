@@ -282,12 +282,13 @@ import UIKit
 
     // MARK: Accessibility
 
+    private lazy var speech = AnswerSpeech()
     public override var accessibilityElements: [Any]? {
-        get { shown.map { AnswerSpeech.elements(of: $0, in: self) } }
+        get { shown.map { speech.elements(of: $0, in: self) } }
         set {}
     }
     /// Copy and fold, where the block is near the screen.
-    func buttons(of block: LaidBlock.Panel) -> [Any] {
+    func buttons(of block: LaidBlock.Panel) -> [UIView] {
         mounted.lazy.compactMap { $0 as? PanelView }.first { $0.block === block }?.buttons ?? []
     }
     func perform(_ target: Piece.Target) { open(target.action) }
