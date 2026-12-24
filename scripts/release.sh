@@ -59,6 +59,9 @@ android_ndk() {
 web_bin=$(toolchain_path "${WEB_TOOLCHAIN:-1.95.0}")
 ios_bin=$(toolchain_path "${IOS_TOOLCHAIN:-1.91.1}")
 
+# Panic messages name source files. Without this they would carry the builder's home directory.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$PWD=markit --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$HOME=home"
+
 out="dist/v$version"
 rm -rf "$out"
 mkdir -p "$out"
