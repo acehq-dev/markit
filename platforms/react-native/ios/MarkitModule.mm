@@ -62,6 +62,22 @@
   return @YES;
 }
 
+- (void)highlight:(NSString *)source
+         language:(NSString *)language
+          resolve:(RCTPromiseResolveBlock)resolve
+           reject:(RCTPromiseRejectBlock)reject
+{
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    NSError *error;
+    NSString *runs = [MarkitCode runsIn:source language:language error:&error];
+    if (runs) {
+      resolve(runs);
+    } else {
+      reject(@"Markit", error.localizedDescription, error);
+    }
+  });
+}
+
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:(const facebook::react::ObjCTurboModule::InitParams &)params
 {
   return std::make_shared<facebook::react::NativeMarkitSpecJSI>(params);

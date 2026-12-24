@@ -1,3 +1,4 @@
+export { highlightMarkit } from './highlight';
 export { Markit, prepareMarkit } from './Markit';
 export type {
   MarkitCodeCollapse, MarkitFlavor, MarkitLayout, MarkitProps, MarkitReference, MarkitSlot, MarkitTask,

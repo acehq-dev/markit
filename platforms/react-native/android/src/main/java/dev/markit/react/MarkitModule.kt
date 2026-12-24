@@ -1,6 +1,8 @@
 package dev.markit.react
 
+import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import dev.markit.Markit
 import dev.markit.MarkitAnswer
 import dev.markit.MarkitAnswer.Companion.pool
 import kotlin.math.floor
@@ -35,5 +37,17 @@ internal class MarkitModule(context: ReactApplicationContext) : NativeMarkitSpec
         return true
     }
 
-    companion object { const val NAME = NativeMarkitSpec.NAME }
+    override fun highlight(source: String, language: String, promise: Promise) = pool.execute {
+        try {
+            val runs = StringBuilder("[")
+            for (span in Markit.highlight(source, language).spans) if (span.kind == "syntax" && span.string("light") != PLAIN) {
+                if (runs.length > 1) runs.append(',')
+                runs.append(span.start).append(',').append(span.end)
+                for (name in listOf("light", "dark")) runs.append(',').append(span.string(name).drop(1).toIntOrNull(16) ?: 0)
+            }
+            promise.resolve(runs.append(']').toString())
+        } catch (error: Exception) { promise.reject(NAME, error) }
+    }
+
+    companion object { private const val PLAIN = "#24292f"; const val NAME = NativeMarkitSpec.NAME }
 }

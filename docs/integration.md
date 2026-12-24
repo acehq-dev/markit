@@ -170,6 +170,7 @@ const dark: MarkitTheme = {
 - `prepareMarkit(markdown, width, layout)` lays out a finished answer before its row is mounted. Finished answers that scroll away are kept for a while (48, up to a million characters) and come back without being laid out again.
 - `renderSlot` draws images and finished diagrams with React. The text makes room for the height the element takes; `null` leaves the picture's alternative text or the diagram's source in place. Nothing is fetched here.
 - Keep one theme object per appearance: a theme crosses to native code once and is then only named. Sizes follow the reader's text size setting. On iPhone an answer already on screen keeps its size until it is mounted again.
+- `highlightMarkit(source, language)` colours a source file in the background for a view that draws it by itself: four numbers for every coloured run (start, end, and its colour in light and in dark).
 - `hugs` makes the view as narrow as its text, for chat bubbles.
 
 The package contains the native sources and the built core for both platforms. To build it from this repository, run `./scripts/build-ios.sh` and `./scripts/build-android.sh`, then `npm run vendor` in `platforms/react-native`. `examples/react-native` is an app that shows, tests and measures it.

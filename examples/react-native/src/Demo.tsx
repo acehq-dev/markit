@@ -1,4 +1,4 @@
-import { Markit, type MarkitTheme } from '@markit/react-native';
+import { highlightMarkit, Markit, type MarkitTheme } from '@markit/react-native';
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { answers, mixed } from './texts';
@@ -32,10 +32,26 @@ graph TD; A-->B
 - [x] done
 `;
 
+const source = 'const name = "markit"; // drawn by React Native';
+
+function coloured(text: string, runs: readonly number[], dark: boolean) {
+  const parts = [];
+  let at = 0;
+  for (let run = 0; run < runs.length; run += 4) {
+    const [start, end] = [runs[run]!, runs[run + 1]!];
+    const color = `#${runs[run + (dark ? 3 : 2)]!.toString(16).padStart(6, '0')}`;
+    parts.push(text.slice(at, start), <Text key={start} style={{ color }}>{text.slice(start, end)}</Text>);
+    at = end;
+  }
+  return [...parts, text.slice(at)];
+}
+
 export function Demo({ theme }: { theme: MarkitTheme }) {
   const [length, grow] = useState(0);
   const [tapped, tap] = useState('');
   const scroller = useRef<ScrollView>(null);
+  const [runs, colour] = useState<readonly number[]>([]);
+  useEffect(() => void highlightMarkit(source, 'ts').then(colour, () => undefined), []);
   const stream = mixed(4);
   const done = length >= stream.length;
   useEffect(() => {
@@ -58,6 +74,7 @@ export function Demo({ theme }: { theme: MarkitTheme }) {
         renderSlot={({ kind, name }) => <View style={styles.slot}><Text style={words}>{kind}: {name}</Text></View>}
       />
       <Text style={words} testID="tapped">{tapped}</Text>
+      <Text style={words} testID="source">{coloured(source, runs, theme.dark === true)}</Text>
       <View style={styles.bubble}><Markit markdown="A **short** note" theme={theme} hugs /></View>
       <Markit markdown={answers[2]!} theme={theme} flavor="agent" />
       <Markit markdown={stream.slice(0, length)} streaming={!done} theme={theme} flavor="agent" testID="stream" />

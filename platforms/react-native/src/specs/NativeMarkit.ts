@@ -1,6 +1,6 @@
 import { TurboModuleRegistry, type CodegenTypes, type TurboModule } from 'react-native';
 
-/** Every call returns something so that it runs at once, on the calling thread. */
+/** Every call but `highlight` returns something, so that it runs at once, on the calling thread. */
 export interface Spec extends TurboModule {
   /** Adds text to a mounted answer. False when there is none of that name. */
   append(answer: CodegenTypes.Int32, markdown: string, finished: boolean): boolean;
@@ -19,6 +19,8 @@ export interface Spec extends TurboModule {
     tasks: boolean,
     draws: boolean,
   ): boolean;
+  /** Coloured runs as a JSON list of start, end, light and dark colour, over and over. */
+  highlight(source: string, language: string): Promise<string>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('Markit');

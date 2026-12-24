@@ -3,7 +3,7 @@
 ## Unreleased
 
 - New `@markit/react-native`: one Markdown component with the same props on iPhone and Android, drawn by native text. New text goes straight from JavaScript to a background thread. See [React Native](docs/integration.md#react-native).
-- Android: `MarkitInlineView` sizes itself to its text, so an answer can be a row of a list. `MarkitAnswer` parses, styles and lays text out on a background thread, and the main thread only shows finished lines.
+- Android: `MarkitInlineView` sizes itself to its text, so an answer can be a row of a list. `MarkitAnswer` parses, styles and lays text out on a background thread, and the main thread only shows finished lines. Holding code selects across the whole block.
 - iOS: `MarkitAnswerView` does the same with a `MarkitAnswer`. `MarkitInlineView` and `MarkitView` are unchanged.
 - iOS and Android: formulas stand on the baseline of the text around them. They sat too low, more so the taller the formula.
 - Code keeps its colours up to 65,536 coloured runs in one block, up from 8,192 (about 1,200 lines).
