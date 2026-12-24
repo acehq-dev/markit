@@ -132,10 +132,13 @@ import UIKit
 
     private func place(_ screen: CGFloat, in window: UIWindow) -> Int { Int((-convert(CGPoint.zero, to: window).y / (screen / 8)).rounded(.down)) }
 
+    /// What is drawn around the screen is two screens high, so anything shorter than this may as well stay whole.
+    private func isTall(_ frame: MarkitFrame, in window: UIWindow) -> Bool { frame.height > window.bounds.height * 1.5 }
+
     private func mount() {
         guard let shown else { return }
         near = 0..<max(1, shown.height)
-        if let window, shown.height > window.bounds.height / 2 {
+        if let window, isTall(shown, in: window) {
             let screen = window.bounds.height, place = place(screen, in: window)
             lastPlace = place
             // Beyond the edges by half a screen.
@@ -175,7 +178,7 @@ import UIKit
         mount()
     }
     private func watch() {
-        if let window, let shown, shown.height > window.bounds.height / 2 { AnswerWatch.shared.add(self) } else { AnswerWatch.shared.remove(self) }
+        if let window, let shown, isTall(shown, in: window) { AnswerWatch.shared.add(self) } else { AnswerWatch.shared.remove(self) }
     }
     public override func didMoveToWindow() {
         super.didMoveToWindow()

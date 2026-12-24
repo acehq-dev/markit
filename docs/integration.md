@@ -166,6 +166,15 @@ const dark: MarkitTheme = {
 ```
 
 - Pass the whole text each time. Text that starts with what was there before is sent piece by piece, straight to native code; React does not render the native view again. Any other text is mounted as a new answer.
+- `follow` takes text that grows between renders, so a streamed piece runs no React at all:
+
+  ```tsx
+  const follow = useCallback((show: (markdown: string) => void) => {
+    show(store.text(id));
+    return store.onText(id, () => show(store.text(id)));
+  }, [store, id]);
+  <Markit markdown={text} streaming follow={follow} />
+  ```
 - Parsing, styling and layout run on a background thread, except the first layout of a row, which React Native's own layout waits for. The main thread only shows finished lines.
 - `prepareMarkit(markdown, width, layout)` lays out a finished answer before its row is mounted. Finished answers that scroll away are kept for a while (48, up to a million characters) and come back without being laid out again.
 - `renderSlot` draws images and finished diagrams with React. The text makes room for the height the element takes; `null` leaves the picture's alternative text or the diagram's source in place. Nothing is fetched here.

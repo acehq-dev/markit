@@ -158,7 +158,7 @@ class MarkitInlineView @JvmOverloads constructor(context: Context, attrs: Attrib
         val frame = frame ?: return
         val screen = resources.displayMetrics.heightPixels
         var from = 0; var to = frame.height
-        if (frame.height > screen / 2 && isAttachedToWindow) {
+        if (isTall(frame, screen) && isAttachedToWindow) {
             getLocationInWindow(place)
             // Beyond the edges by half a screen, in steps, so most scrolled pixels change nothing.
             val step = screen / 8
@@ -203,10 +203,13 @@ class MarkitInlineView @JvmOverloads constructor(context: Context, attrs: Attrib
 
     private val beforeDraw = ViewTreeObserver.OnPreDrawListener { follow(); true }
     private var lastPlace = Int.MIN_VALUE
+    /** What is drawn around the screen is two screens high, so anything shorter than this may as well stay whole. */
+    private fun isTall(frame: MarkitFrame, screen: Int) = frame.height > screen * 1.5
+
     private fun follow() {
         val frame = frame ?: return
         val screen = resources.displayMetrics.heightPixels
-        val step = if (frame.height <= screen / 2) 0 else { getLocationInWindow(place); Math.floorDiv(-place[1], screen / 8) }
+        val step = if (!isTall(frame, screen)) 0 else { getLocationInWindow(place); Math.floorDiv(-place[1], screen / 8) }
         if (step == lastPlace) return
         lastPlace = step
         mount()

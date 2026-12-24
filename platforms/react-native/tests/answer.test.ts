@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { continues, give, send } from '../src/answer.ts';
+import { continues, give, keeps, send } from '../src/answer.ts';
 
 /** What a native view holds after everything it was sent. */
 function native(markdown: string, finished: boolean) {
@@ -52,6 +52,24 @@ test('only text that starts with all that was sent continues an answer', () => {
   assert.equal(continues(given, 'One'), false);
   assert.equal(continues(given, 'One twx'), false);
   assert.equal(continues(given, 'Two one, longer'), false);
+});
+
+test('a render with older text leaves an answer that was followed since alone', () => {
+  const { given, view, show } = native('One', false);
+  show('One two three', false);
+  assert.equal(keeps(given, 'One two', true), true);
+  show('One two', false);
+  show('One two three four', false);
+  assert.equal(view.text, 'One two three four');
+  assert.equal(keeps(given, 'One two', false), false);
+  assert.equal(keeps(given, 'Another', true), false);
+});
+
+test('an answer that started over while followed stays until a render brings new text', () => {
+  const given = give('Rewritten', false, 'First words');
+  assert.equal(keeps(given, 'First words', true), true);
+  assert.equal(keeps(given, 'Rewritten and more', true), true);
+  assert.equal(keeps(given, 'Something else', true), false);
 });
 
 test('two answers with the same text are told apart', () => {

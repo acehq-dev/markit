@@ -1,6 +1,6 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
-import { continues, give, send } from './answer';
+import { continues, give, keeps, send } from './answer';
 import MarkitAnswer, { type NativeProps } from './specs/MarkitAnswerNativeComponent';
 import NativeMarkit from './specs/NativeMarkit';
 import { themeNumber, type MarkitTheme } from './theme';
@@ -26,6 +26,12 @@ export interface MarkitProps extends MarkitLayout {
   markdown: string;
   /** More text will come. */
   streaming?: boolean | undefined;
+  /**
+   * Text that grows between renders, so a streamed piece costs React nothing. While `streaming`, this is
+   * called with a function to give the whole text so far to: at once, and whenever there is more. It
+   * returns how to stop. A new function starts over, so keep it the same.
+   */
+  follow?: ((show: (markdown: string) => void) => () => void) | undefined;
   selectable?: boolean | undefined;
   /** As narrow as the text, for a chat bubble. */
   hugs?: boolean | undefined;
@@ -47,20 +53,30 @@ type Handlers = Pick<MarkitProps, 'onLink' | 'onReference' | 'onTask' | 'onError
 type Slots = Parameters<NonNullable<NativeProps['onSlots']>>[0]['nativeEvent']['slots'];
 
 export const Markit = memo(function Markit({
-  markdown, streaming = false, theme, flavor = 'standard', collapseCode, selectable = true, hugs = false, style, onLayout, testID,
+  markdown, streaming = false, follow, theme, flavor = 'standard', collapseCode, selectable = true, hugs = false, style, onLayout, testID,
   onLink, onReference, onTask, onError, renderSlot,
 }: MarkitProps): ReactNode {
   const [mounted, mount] = useState(() => give(markdown, !streaming));
   let given = mounted;
-  if (!continues(mounted, markdown)) {
+  if (!keeps(mounted, markdown, streaming && follow !== undefined)) {
     given = give(markdown, !streaming);
     mount(given);
   }
-  useLayoutEffect(() => { send(given, markdown, !streaming, NativeMarkit.append); }, [given, markdown, streaming]);
+  // Not layout effects: React Native commits the whole screen again for each of those.
+  const current = useRef(given);
+  useEffect(() => {
+    current.current = given;
+    given.asked = markdown;
+    send(given, markdown, !streaming, NativeMarkit.append);
+  }, [given, markdown, streaming]);
+  useEffect(() => (streaming ? follow?.(text => {
+    if (continues(current.current, text)) send(current.current, text, false, NativeMarkit.append);
+    else mount(give(text, false, current.current.asked));
+  }) : undefined), [follow, streaming]);
 
   // Handlers are read when something happens, so new ones never touch the native view.
   const handlers = useRef<Handlers>({});
-  useLayoutEffect(() => { handlers.current = { onLink, onReference, onTask, onError }; }, [onLink, onReference, onTask, onError]);
+  useEffect(() => { handlers.current = { onLink, onReference, onTask, onError }; }, [onLink, onReference, onTask, onError]);
 
   const [placed, place] = useState<{ name: number; slots: Slots } | null>(null);
   const number = themeNumber(theme);
