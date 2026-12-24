@@ -38,6 +38,7 @@ enum BridgeDecoder {
     private static nonisolated(unsafe) let kPng: NSString = "png"
     private static nonisolated(unsafe) let kWidth: NSString = "width"
     private static nonisolated(unsafe) let kHeight: NSString = "height"
+    private static nonisolated(unsafe) let kDrop: NSString = "drop"
     private static nonisolated(unsafe) let kRow: NSString = "row"
     private static nonisolated(unsafe) let kColumn: NSString = "column"
     private static nonisolated(unsafe) let kHeader: NSString = "header"
@@ -134,7 +135,7 @@ enum BridgeDecoder {
         var language, url, file, light, dark, change, tex, raw, png: String?
         var alignment, target, reference_kind, alert, label: String?
         var source, tag: String?
-        var width, height, row, column, number, index, offset: Int?
+        var width, height, drop, row, column, number, index, offset: Int?
         var diff, display, header, checked: Bool?
         switch kind {
         case "heading":
@@ -163,6 +164,7 @@ enum BridgeDecoder {
             png = string(dict, kPng)
             width = int(dict, kWidth)
             height = int(dict, kHeight)
+            drop = int(dict, kDrop)
         case "table_cell":
             row = int(dict, kRow)
             column = int(dict, kColumn)
@@ -194,7 +196,7 @@ enum BridgeDecoder {
             change = string(dict, kChange); tex = string(dict, kTex)
             raw = string(dict, kRaw); display = bool(dict, kDisplay)
             png = string(dict, kPng); width = int(dict, kWidth)
-            height = int(dict, kHeight); row = int(dict, kRow)
+            height = int(dict, kHeight); drop = int(dict, kDrop); row = int(dict, kRow)
             column = int(dict, kColumn); header = bool(dict, kHeader)
             alignment = string(dict, kAlignment)
             target = string(dict, kTarget)
@@ -208,7 +210,7 @@ enum BridgeDecoder {
         fields.level = level; fields.depth = depth; fields.language = language; fields.url = url; fields.file = file
         fields.diff = diff; fields.light = light; fields.dark = dark; fields.change = change; fields.tex = tex
         fields.raw = raw; fields.display = display; fields.png = png.flatMap { Data(base64Encoded: $0) }
-        fields.width = width; fields.height = height; fields.row = row; fields.column = column; fields.header = header
+        fields.width = width; fields.height = height; fields.drop = drop; fields.row = row; fields.column = column; fields.header = header
         fields.alignment = alignment; fields.target = target; fields.referenceKind = reference_kind; fields.alert = alert
         fields.label = label; fields.number = number; fields.index = index; fields.offset = offset
         fields.checked = checked; fields.source = source; fields.tag = tag

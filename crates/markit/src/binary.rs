@@ -150,6 +150,7 @@ pub fn encode_document_binary(doc: &Document) -> Result<Vec<u8>, BinaryError> {
                 png,
                 width,
                 height,
+                drop,
             } => {
                 args = [
                     table.string(tex)?,
@@ -158,7 +159,7 @@ pub fn encode_document_binary(doc: &Document) -> Result<Vec<u8>, BinaryError> {
                     table.png(png)?,
                     *width,
                     *height,
-                    0,
+                    *drop,
                 ];
                 19
             }

@@ -56,7 +56,7 @@ pub fn decode(bytes: &[u8]) -> Value {
             18 => json!({"kind":"diff","change":string(a(0))}),
             19 => {
                 assert!(blob(a(3)).starts_with(b"\x89PNG\r\n\x1a\n"));
-                json!({"kind":"math","tex":string(a(0)),"raw":string(a(1)),"display":a(2)!=0,"png":STANDARD.encode(blob(a(3))),"width":a(4),"height":a(5)})
+                json!({"kind":"math","tex":string(a(0)),"raw":string(a(1)),"display":a(2)!=0,"png":STANDARD.encode(blob(a(3))),"width":a(4),"height":a(5),"drop":a(6)})
             }
             20 => {
                 json!({"kind":"table_cell","row":a(0),"column":a(1),"header":a(2)!=0,"alignment":string(a(3))})

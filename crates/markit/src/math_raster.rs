@@ -13,11 +13,12 @@ thread_local! {
 }
 
 /// Same defaults as `latex_rust::PngOptions::new()`: 144 dpi, black, transparent.
+/// Also returns how many of the picture's rows are below the baseline.
 pub(crate) fn render_png(
     tree: &MathBox,
     font: &MathFont,
     font_size_pt: i64,
-) -> Result<Vec<u8>, Error> {
+) -> Result<(Vec<u8>, u32), Error> {
     let em_px = &Dim::from_i64(font_size_pt) * &Dim::from_i64(144) / Dim::from_i64(72);
     let fu_px = &em_px / &Dim::from_i64(i64::from(font.units_per_em()));
     let w = (&tree.width * &em_px).ceil_to_u32()?.max(1);
@@ -35,9 +36,10 @@ pub(crate) fn render_png(
         pixmap: &mut pixmap,
     };
     painter.emit(tree, &Dim::zero(), &baseline, Color::rgb(0, 0, 0))?;
-    pixmap.encode_png().map_err(|_| Error::Unsupported {
+    let png = pixmap.encode_png().map_err(|_| Error::Unsupported {
         what: "png encode".into(),
-    })
+    })?;
+    Ok((png, h.saturating_sub(px(&baseline).round() as u32)))
 }
 
 struct Painter<'a> {

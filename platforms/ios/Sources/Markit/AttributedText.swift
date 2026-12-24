@@ -277,7 +277,7 @@ struct MarkitStyler {
         let scale = body.pointSize / 16
         let width = CGFloat(span.width ?? 0) / 2 * scale, height = CGFloat(span.height ?? 0) / 2 * scale
         let fit = min(1, theme.maxAttachmentWidth / max(1, width))
-        attachment.bounds = CGRect(x: 0, y: -4, width: width * fit, height: height * fit)
+        attachment.bounds = CGRect(x: 0, y: -CGFloat(span.drop ?? 8) / 2 * scale * fit, width: width * fit, height: height * fit)
         output.addAttribute(.attachment, value: attachment, range: local)
     }
 }

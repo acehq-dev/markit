@@ -204,6 +204,17 @@ class InlineViewTest {
         answer.close()
     }
 
+    @Test fun formulasStandOnTheLineOfTheTextAroundThem() {
+        for (formula in listOf("x", "\\frac{a}{b}x", "y_{j}x")) {
+            show("x \\($formula\\)")
+            val page = picture(); val letter = (7 * instrumentation.targetContext.resources.displayMetrics.density).toInt()
+            fun bottom(columns: IntRange) = (page.height - 1 downTo 0).first { y -> columns.any { Color.green(page.getPixel(it, y)) < 128 } }
+            val right = (page.width - 1 downTo 0).first { x -> (0 until page.height).any { Color.green(page.getPixel(x, it)) < 128 } }
+            assertTrue(formula, right > 2 * letter)
+            assertEquals(formula, bottom(0..letter).toFloat(), bottom(right - letter / 2..right).toFloat(), 2.5f)
+        }
+    }
+
     @Test fun aFittedTableStaysInsideThePage() {
         onMain { view.theme = MarkitTheme.light.copy(tableColumns = MarkitTableColumns.FITTED) }
         show("| Name | What it does |\n| --- | --- |\n| `packages/client/src/api.ts` | ${"It explains a lot of things. ".repeat(6)} |")

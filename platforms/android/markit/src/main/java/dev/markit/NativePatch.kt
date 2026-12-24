@@ -107,7 +107,7 @@ internal object NativePatchReader {
                     kind = "math"
                     val (start, size) = blob(a(3))
                     fields = mapOf("tex" to string(a(0)), "raw" to string(a(1)), "display" to (a(2) != 0),
-                        "png" to Base64.encodeToString(bytes, start, size, Base64.NO_WRAP), "width" to a(4), "height" to a(5))
+                        "png" to Base64.encodeToString(bytes, start, size, Base64.NO_WRAP), "width" to a(4), "height" to a(5), "drop" to a(6))
                 }
                 20 -> { kind = "table_cell"; fields = mapOf("row" to a(0), "column" to a(1), "header" to (a(2) != 0), "alignment" to string(a(3))) }
                 21 -> { kind = "syntax"; fields = mapOf("light" to "#%06x".format(a(0)), "dark" to "#%06x".format(a(1))) }

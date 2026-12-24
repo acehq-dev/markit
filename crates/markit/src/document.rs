@@ -80,6 +80,9 @@ pub enum Style {
         png: String,
         width: u32,
         height: u32,
+        /// How much of `height` is below the baseline.
+        #[serde(default)]
+        drop: u32,
     },
     TableCell {
         row: usize,
@@ -477,6 +480,7 @@ impl Builder {
                                 png: visual.png.clone(),
                                 width: visual.width,
                                 height: visual.height,
+                                drop: visual.drop,
                             },
                         );
                     } else {

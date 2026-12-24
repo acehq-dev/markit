@@ -200,7 +200,7 @@ internal class Styler(val look: MarkitLook) {
         val scale = body.textSize / 16f / 2
         val width = span.number("width") * scale; val height = span.number("height") * scale
         val fit = minOf(1f, look.dp(theme.maxFormulaWidth) / max(1f, width))
-        return FormulaSpan(picture, span.string("raw").ifEmpty { span.string("tex") }, width * fit, height * fit, body.textSize / 4, theme.text)
+        return FormulaSpan(picture, span.string("raw").ifEmpty { span.string("tex") }, width * fit, height * fit, span.number("drop") * scale * fit, theme.text)
     }
 
     // MARK: Lines

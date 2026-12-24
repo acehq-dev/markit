@@ -106,6 +106,20 @@ import XCTest
         XCTAssertLessThan(difference(expected, actual), 0.002)
     }
 
+    func testFormulasStandOnTheLineOfTheTextAroundThem() throws {
+        for formula in ["x", "\\frac{a}{b}x", "y_{j}x"] {
+            let view = MarkitAnswerView(frame: CGRect(x: 0, y: 0, width: 358, height: 100))
+            view.show(try frame("x \\(\(formula)\\)", look()))
+            let data = try picture(view.bounds.size) { view.layer.render(in: $0) }
+            let row = data.count / 200, dark = { (x: Int, y: Int) in data[data.startIndex + y * row + x * 4 + 1] < 128 }
+            let bottom = { (columns: Range<Int>) in (0..<200).last { y in columns.contains { dark($0, y) } } }
+            let right = try XCTUnwrap((0..<716).last { x in (0..<200).contains { dark(x, $0) } })
+            XCTAssertGreaterThan(right, 30, formula)
+            let text = try XCTUnwrap(bottom(0..<16)), end = try XCTUnwrap(bottom(right - 9..<right + 1))
+            XCTAssertLessThanOrEqual(abs(text - end), 2, formula)
+        }
+    }
+
     func testAStreamedAnswerEndsUpLikeOneShownAtOnce() throws {
         for size in [1, 7, 90] {
             let answer = MarkitAnswer(flavor: .agent), look = look()

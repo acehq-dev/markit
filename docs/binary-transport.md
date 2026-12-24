@@ -69,7 +69,7 @@ the sentinel `0xffffffff`; the empty file string differs from absence.
 | 16 | code_metadata | a: optional file string ID, b: diff boolean |
 | 17 | syntax | a: lexical palette ID |
 | 18 | diff | a: change string ID |
-| 19 | math | a: tex ID, b: raw ID, c: display boolean, d: PNG blob ID, e: width, f: height |
+| 19 | math | a: tex ID, b: raw ID, c: display boolean, d: PNG blob ID, e: width, f: height, g: how much of the height is below the baseline |
 | 20 | table_cell | a: row, b: column, c: header boolean, d: alignment string ID |
 | 21 | syntax | a: light RGB, b: dark RGB, each 0x00RRGGBB |
 | 22 | syntax | a: light string ID, b: dark string ID |
