@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Android: TalkBack reads `MarkitInlineView` and `@markit/react-native`: each paragraph, list, code block and table is its own stop, in page order, with its links as actions. It used to skip everything but "Copy code".
+
 ## 0.5.0
 
 - New `@markit/react-native`: one Markdown component with the same props on iPhone and Android, drawn by native text. New text goes straight from JavaScript to a background thread, with `follow` without a React render. See [React Native](docs/integration.md#react-native).
