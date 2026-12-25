@@ -120,3 +120,43 @@ test('preloading starts the shared worker that the first renderer reuses', async
   await expect(page.locator('body > div.markit h1')).toHaveText(['Preloaded 0', 'Preloaded 1', 'Preloaded 2']);
   expect(spawned).toHaveLength(1);
 });
+
+/** Renders 1.4 MB and frees its stream, which leaves the worker's memory at its peak. */
+const renderLongDocument = async () => {
+  const { MarkitRenderer } = await import('/index.js');
+  const view = new MarkitRenderer(document.createElement('div'));
+  const part = '## Part\n\nA **paragraph** with `code` and [a link](https://example.com).\n\n- one\n- two\n\n```ts\nconst a = 1;\n```\n\n';
+  await view.render(part.repeat(Math.ceil(1.4e6 / part.length)));
+  view.destroy();
+};
+const heldBy = worker => worker.evaluate(() => { const { wasmMemory, grammarMemory } = self.markitStats(); return wasmMemory + grammarMemory; });
+
+test('a quiet worker gives back the memory of a long document, and renderers go on', async ({ page }) => {
+  await page.evaluate(() => window.renderer.render('Before', { finalized: true }));
+  const first = page.workers()[0];
+  await page.evaluate(renderLongDocument);
+  expect(await heldBy(first)).toBeGreaterThan(16 * 1024 * 1024);
+  await expect.poll(() => page.workers().length === 1 && page.workers()[0] !== first, { timeout: 15000 }).toBe(true);
+  // The next message goes to the new worker, which has not seen the start of it.
+  await page.evaluate(() => window.renderer.render('Before and **after**'));
+  await expect(page.locator('#preview strong')).toHaveText('after');
+  expect(await heldBy(page.workers()[0])).toBeLessThan(8 * 1024 * 1024);
+});
+
+test('a worker with an open line highlighter or a growing message is not replaced', async ({ page }) => {
+  await page.evaluate(async () => {
+    const { LineHighlighter } = await import('/index.js');
+    window.lines = new LineHighlighter('rust');
+    await window.lines.setText('fn a() {}\n');
+  });
+  const first = page.workers()[0];
+  await page.evaluate(renderLongDocument);
+  await page.waitForTimeout(4000);
+  expect(page.workers()).toEqual([first]);
+  expect(await page.evaluate(() => window.lines.tokens(0, 1))).toHaveLength(1);
+  await page.evaluate(async () => { await window.renderer.render('Still', { finalized: false }); await window.lines.free(); });
+  await page.waitForTimeout(4000);
+  expect(page.workers()).toEqual([first]);
+  await page.evaluate(() => window.renderer.render('Still here'));
+  await expect.poll(() => page.workers().length === 1 && page.workers()[0] !== first, { timeout: 15000 }).toBe(true);
+});
