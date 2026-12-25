@@ -1,6 +1,6 @@
 {
   "name": "@markit/react-native",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Markdown for React Native, drawn by native text on iPhone and Android",
   "license": "Apache-2.0",
   "main": "./src/index.ts",
