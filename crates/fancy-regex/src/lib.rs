@@ -8,7 +8,12 @@
 //! WebAssembly memory never shrinks.
 //!
 //! This crate takes its place in this workspace (`[patch.crates-io]` in the root
-//! manifest) with only the interface syntect calls. It is written from scratch:
+//! manifest) with only the interface syntect calls. It is partly derived from that
+//! crate, [fancy-regex 0.16.2](https://github.com/fancy-regex/fancy-regex)
+//! (MIT, Copyright 2015 The Fancy Regex Authors; see `LICENSE-MIT`): the
+//! interface, the reading of patterns and the rules for loops that match nothing
+//! follow it. The Unicode and case tables are those of the `regex-syntax` crate,
+//! a dependency. What differs is how patterns are kept and run:
 //!
 //! - a pattern becomes a short program over characters, and classes are range
 //!   tables that every pattern shares ([`set`]);

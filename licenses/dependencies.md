@@ -17,6 +17,7 @@ Versions are pinned in Cargo.lock. License files below are unmodified copies fro
 - combine-4.6.9: MIT. https://github.com/Marwes/combine
 - crc32fast-1.5.3: MIT OR Apache-2.0. https://github.com/srijs/rust-crc32fast
 - emojis-0.9.1 (data only, generated into src/github/emoji_table.rs; not linked): (MIT OR Apache-2.0) AND Unicode-3.0. https://github.com/rossmacarthur/emojis
+- fancy-regex-0.16.2 (crates/fancy-regex is partly derived from it; not linked): MIT. https://github.com/fancy-regex/fancy-regex
 - fdeflate-0.3.7: MIT OR Apache-2.0. https://github.com/image-rs/fdeflate
 - flate2-1.1.10: MIT OR Apache-2.0. https://github.com/rust-lang/flate2-rs
 - fnv-1.0.7: Apache-2.0 / MIT. https://github.com/servo/rust-fnv
@@ -37,7 +38,7 @@ Versions are pinned in Cargo.lock. License files below are unmodified copies fro
 - pulldown-cmark-0.13.5: MIT. https://github.com/raphlinus/pulldown-cmark
 - pulldown-cmark-escape-0.11.0: MIT. https://github.com/raphlinus/pulldown-cmark
 - quote-1.0.47: MIT OR Apache-2.0. https://github.com/dtolnay/quote
-- regex-syntax-0.8.11: MIT OR Apache-2.0. https://github.com/rust-lang/regex
+- regex-syntax-0.8.11 (its Unicode tables: LICENSE-UNICODE): MIT OR Apache-2.0. https://github.com/rust-lang/regex
 - rustversion-1.0.23: MIT OR Apache-2.0. https://github.com/dtolnay/rustversion
 - same-file-1.0.6: Unlicense/MIT. https://github.com/BurntSushi/same-file
 - serde-1.0.229: MIT OR Apache-2.0. https://github.com/serde-rs/serde

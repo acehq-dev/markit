@@ -11,6 +11,10 @@
 // modules. heap: JavaScript heap of the page and its worker after a collection. cpu: milliseconds of
 // processor time the whole process took for the step, which a busy machine disturbs less than `ms`.
 //
+// Every reading follows a forced collection. A page that forces none also holds copies of each Wasm
+// file that was compiled while it downloaded, until its worker next collects; compiling from the
+// whole file's bytes avoids them.
+//
 // It speaks to the browser itself rather than through Playwright, which tracks network traffic: then
 // Chromium keeps every response in the page's process, and each Wasm file counts twice more.
 import { spawn } from 'node:child_process';
