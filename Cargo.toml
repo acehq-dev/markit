@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/markit", "crates/markit-ffi", "crates/markit-wasm"]
+members = ["crates/fancy-regex", "crates/markit", "crates/markit-ffi", "crates/markit-wasm"]
 resolver = "2"
 
 [workspace.package]
@@ -18,3 +18,8 @@ serde_json = "1"
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
+
+# syntect's WebAssembly backend compiles grammar patterns with this name. The
+# crate here answers the same calls in a fraction of the memory.
+[patch.crates-io]
+fancy-regex = { path = "crates/fancy-regex" }

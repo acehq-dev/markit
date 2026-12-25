@@ -3,13 +3,10 @@
 Versions are pinned in Cargo.lock. License files below are unmodified copies from the registry packages.
 
 - adler2-2.0.1: 0BSD OR MIT OR Apache-2.0. https://github.com/oyvindln/adler2
-- aho-corasick-1.1.5: Unlicense OR MIT. https://github.com/BurntSushi/aho-corasick
 - arrayref-0.3.9: BSD-2-Clause. https://github.com/droundy/arrayref
 - arrayvec-0.7.8: MIT OR Apache-2.0. https://github.com/bluss/arrayvec
 - base64-0.22.1: MIT OR Apache-2.0. https://github.com/marshallpierce/rust-base64
 - bincode-1.3.3: MIT. https://github.com/servo/bincode
-- bit-set-0.8.0: Apache-2.0 OR MIT. https://github.com/contain-rs/bit-set
-- bit-vec-0.8.0: Apache-2.0 OR MIT. https://github.com/contain-rs/bit-vec
 - bitflags-1.3.2: MIT/Apache-2.0. https://github.com/bitflags/bitflags
 - bitflags-2.13.2: MIT OR Apache-2.0. https://github.com/bitflags/bitflags
 - bumpalo-3.20.3: MIT OR Apache-2.0. https://github.com/fitzgen/bumpalo
@@ -20,7 +17,6 @@ Versions are pinned in Cargo.lock. License files below are unmodified copies fro
 - combine-4.6.9: MIT. https://github.com/Marwes/combine
 - crc32fast-1.5.3: MIT OR Apache-2.0. https://github.com/srijs/rust-crc32fast
 - emojis-0.9.1 (data only, generated into src/github/emoji_table.rs; not linked): (MIT OR Apache-2.0) AND Unicode-3.0. https://github.com/rossmacarthur/emojis
-- fancy-regex-0.16.2: MIT. https://github.com/fancy-regex/fancy-regex
 - fdeflate-0.3.7: MIT OR Apache-2.0. https://github.com/image-rs/fdeflate
 - flate2-1.1.10: MIT OR Apache-2.0. https://github.com/rust-lang/flate2-rs
 - fnv-1.0.7: Apache-2.0 / MIT. https://github.com/servo/rust-fnv
@@ -41,7 +37,6 @@ Versions are pinned in Cargo.lock. License files below are unmodified copies fro
 - pulldown-cmark-0.13.5: MIT. https://github.com/raphlinus/pulldown-cmark
 - pulldown-cmark-escape-0.11.0: MIT. https://github.com/raphlinus/pulldown-cmark
 - quote-1.0.47: MIT OR Apache-2.0. https://github.com/dtolnay/quote
-- regex-automata-0.4.18: MIT OR Apache-2.0. https://github.com/rust-lang/regex
 - regex-syntax-0.8.11: MIT OR Apache-2.0. https://github.com/rust-lang/regex
 - rustversion-1.0.23: MIT OR Apache-2.0. https://github.com/dtolnay/rustversion
 - same-file-1.0.6: Unlicense/MIT. https://github.com/BurntSushi/same-file
