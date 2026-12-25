@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Web: grammar highlighting holds a fraction of the memory. Colouring a TypeScript file kept about 90 MB of Wasm memory and now keeps 7; TypeScript, TSX, Python and Rust together went from 193 to 9 MB. The first file of a language takes about a fifth of the processor time. Colours are the same.
+- Web: `pkg-grammars` has only `highlightGrammar` and `LineHighlighter`, which makes it 1.8 MB instead of 4.6. Everything else is in `pkg`, where the package's own code always took it from. Code that imported rendering from `pkg-grammars/markit_wasm.js` imports it from `pkg/markit_wasm.js`.
+- Web: a worker that has grown past 16 MB of Wasm memory, as after a very long document, is replaced by a fresh one after three quiet seconds. Renderers go on as before. A worker with an open `LineHighlighter` or a message that is still being written is kept.
+- Web: the Wasm files no longer carry function names.
+
 ## 0.5.0
 
 - New `@markit/react-native`: one Markdown component with the same props on iPhone and Android, drawn by native text. New text goes straight from JavaScript to a background thread, with `follow` without a React render. See [React Native](docs/integration.md#react-native).
