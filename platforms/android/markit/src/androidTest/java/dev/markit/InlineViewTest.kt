@@ -1,5 +1,6 @@
 package dev.markit
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.os.SystemClock
 import android.text.Spanned
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.HorizontalScrollView
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -239,6 +241,38 @@ class InlineViewTest {
         val table = onMain { view.frame!!.blocks.single() as LaidBlock.Panel }
         assertEquals(onMain { view.width }, table.contentWidth)
         assertTrue(all(HorizontalScrollView::class.java).isEmpty())
+    }
+
+    /** What a screen reader stops on, in the order it steps through the page. */
+    private fun heard(): List<String> {
+        fun read(node: AccessibilityNodeInfo): List<String> = listOfNotNull((node.contentDescription ?: node.text)?.toString()?.takeIf { node.isVisibleToUser && (node.isScreenReaderFocusable || node.isClickable) }) +
+            (0 until node.childCount).mapNotNull { node.getChild(it) }.flatMap { read(it) }
+        val automation = instrumentation.uiAutomation
+        // Tests see every view; a screen reader only those that matter to it.
+        automation.serviceInfo = automation.serviceInfo.apply { flags = flags and AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS.inv() }
+        val end = SystemClock.uptimeMillis() + 5000
+        while (true) {
+            val page = automation.rootInActiveWindow
+            if (page?.packageName == instrumentation.targetContext.packageName) return read(page)
+            assertTrue("Timed out waiting for the page to read", SystemClock.uptimeMillis() < end); Thread.sleep(8)
+        }
+    }
+
+    @Test fun aScreenReaderReadsEveryBlockOnceInOrder() {
+        onMain { view.codeCollapse = null }
+        val wide = "val timer = clock.elapsedRealtime() + " + "delay + ".repeat(20) + "0"
+        show("# Title\n\nA paragraph with [a link](https://example.com).\n\n- one\n- two\n\n```kotlin\nval short = 1\n```\n\n```kotlin\n$wide\n```\n\n| Test | Result |\n| --- | --- |\n| queue | passed |\n\nEnd.")
+        assertEquals(
+            listOf("Title", "A paragraph with a link.", "• one\n• two", "Copy code", "val short = 1", "Copy code", wide, "Test, Result\nqueue, passed", "End."),
+            heard(),
+        )
+    }
+
+    @Test fun aScreenReaderReadsALongTextOnce() {
+        val long = "Every word of this is one thing to read. ".repeat(60).trim()
+        show(long)
+        assertTrue(all(PieceView::class.java).size > 1)
+        assertEquals(listOf(long), heard())
     }
 
     @Test fun aFinishedAnswerCanStillGrow() {

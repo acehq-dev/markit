@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.Build
 import android.os.Bundle
 import android.text.Layout
 import android.text.Spanned
@@ -26,6 +27,13 @@ internal class PieceView(context: Context, private val host: MarkitInlineView) :
     /** Text a text view shows on top while it is being selected. */
     var covered: LaidText? = null
         set(value) { if (field !== value) { field = value; invalidate() } }
+
+    init {
+        // Android leaves out a view that only draws.
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        // Inside a scroll view TalkBack would read all blocks as one, without their links.
+        if (Build.VERSION.SDK_INT >= 28) isScreenReaderFocusable = true
+    }
 
     class Spot(val text: LaidText, val left: Int, val top: Int, val width: Int)
 
