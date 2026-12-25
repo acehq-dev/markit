@@ -14,5 +14,8 @@ wasm-bindgen = "0.2"
 serde_json.workspace = true
 
 [features]
-default = []
+default = ["markdown"]
+# Rendering and the built-in highlighter. The web package's grammar module is
+# built without it: a page that loads that module already has the main one.
+markdown = []
 grammars = ["markit/grammars"]

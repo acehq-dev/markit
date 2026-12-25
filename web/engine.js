@@ -5,6 +5,7 @@ class Jobs {
   #pending = new Map(); #id = 0;
   add(owner, resolve, reject) { const id = ++this.#id; this.#pending.set(id, { owner, resolve, reject }); return id; }
   take(id) { const job = this.#pending.get(id); this.#pending.delete(id); return job; }
+  get size() { return this.#pending.size; }
   count(owner) { let count = 0; for (const job of this.#pending.values()) if (job.owner === owner) count++; return count; }
   rejectOwner(owner, error) {
     for (const [id, job] of this.#pending) if (job.owner === owner) { this.#pending.delete(id); job.reject(error); }
@@ -12,29 +13,49 @@ class Jobs {
   rejectAll(error) { for (const job of this.#pending.values()) job.reject(error); this.#pending.clear(); }
 }
 
+/** Wasm memory grows and never shrinks, so one long document would keep its peak for as long as the
+ * page lives. Ordinary answers and a few languages of grammars stay below this. */
+const ROOMY = 16 * 1024 * 1024;
+/** How long a worker holding more than that must have nothing to do before a new one replaces it. */
+const QUIET_MS = 3000;
+
 /** One Web Worker and Wasm instance serves every renderer created with the
  * same worker URL. Each renderer owns a stream inside it; requests are
  * multiplexed by id and answered in order. */
 class WorkerEngine {
   #url; #worker; #jobs = new Jobs(); #streams = 0; #shared;
+  /** Streams whose source is still growing. Replacing the worker would make each send it again. */
+  #growing = new Set(); #held = 0; #renewal;
   generation = 0;
   constructor(url, shared) { this.#url = url; this.#shared = shared; }
   get shared() { return this.#shared; }
   #start() {
-    this.#worker?.terminate();
+    this.#stop();
     this.generation++;
     const worker = new Worker(this.#url, { type: 'module', name: 'markit' });
     worker.onmessage = ({ data }) => {
       const job = this.#jobs.take(data.id);
-      if (!job) return;
-      if (data.error) job.reject(Object.assign(new Error(data.error), { code: data.code })); else job.resolve(data.result);
+      if (data.error) job?.reject(Object.assign(new Error(data.error), { code: data.code })); else job?.resolve(data.result);
+      this.#held = data.held ?? 0;
+      this.#renewWhenQuiet();
     };
     worker.onerror = event => {
       event.preventDefault?.();
       this.#jobs.rejectAll(new Error(event.message || 'Markdown worker failed'));
-      if (this.#worker === worker) { worker.terminate(); this.#worker = undefined; }
+      if (this.#worker === worker) this.#stop();
     };
     this.#worker = worker;
+  }
+  #renewWhenQuiet() {
+    clearTimeout(this.#renewal);
+    if (this.#held > ROOMY && !this.#jobs.size && !this.#growing.size) this.#renewal = setTimeout(() => this.#start(), QUIET_MS);
+  }
+  #stop() {
+    clearTimeout(this.#renewal);
+    this.#held = 0;
+    this.#growing.clear();
+    this.#worker?.terminate();
+    this.#worker = undefined;
   }
   /** Starts the worker on first use, or again after it failed. */
   ensure() { if (!this.#worker) this.#start(); return this.generation; }
@@ -42,20 +63,26 @@ class WorkerEngine {
   pending(owner) { return this.#jobs.count(owner); }
   call(owner, type, fields) {
     this.ensure();
+    clearTimeout(this.#renewal);
+    if (type === 'render') { if (fields.finalized) this.#growing.delete(fields.stream); else this.#growing.add(fields.stream); }
     return new Promise((resolve, reject) => {
       const id = this.#jobs.add(owner, resolve, reject);
       this.#worker.postMessage({ id, type, ...fields });
     });
   }
   /** Frees a stream in the worker; a later request with the whole source starts it over. */
-  free(stream) { this.#worker?.postMessage({ type: 'release', stream }); }
+  free(stream) {
+    this.#worker?.postMessage({ type: 'release', stream });
+    this.#growing.delete(stream);
+    this.#renewWhenQuiet();
+  }
   /** Rejects the owner's requests and frees its stream in the worker. */
   release(owner, stream) {
     this.#jobs.rejectOwner(owner, new Error('Renderer disposed'));
     this.free(stream);
   }
   terminate() {
-    this.#worker?.terminate(); this.#worker = undefined;
+    this.#stop();
     this.#jobs.rejectAll(new Error('Markdown worker terminated'));
   }
 }

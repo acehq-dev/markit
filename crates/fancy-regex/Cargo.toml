@@ -1,0 +1,16 @@
+[package]
+name = "fancy-regex"
+# Must satisfy syntect's requirement; see the crate documentation.
+version = "0.16.2"
+edition.workspace = true
+# Partly derived from the published fancy-regex 0.16.2, which is MIT: see LICENSE-MIT.
+license = "Apache-2.0 AND MIT"
+description = "Compact regex matcher for grammar highlighting in WebAssembly, partly derived from fancy-regex 0.16.2"
+publish = false
+
+[dependencies]
+# Unicode and case tables, and the reading of character classes.
+regex-syntax = "0.8"
+
+[dev-dependencies]
+serde_json.workspace = true
