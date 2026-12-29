@@ -467,7 +467,22 @@ impl Builder {
             Event::Html(text) | Event::InlineHtml(text) => self.text(&text),
             Event::Code(text) => {
                 let start = self.position;
-                if let Some(formula) = prepared.formula(&text) {
+                let formula = prepared.formula(&text);
+                if let Some(formula) = formula.filter(|_| prepared.source_math) {
+                    self.text("\u{fffc}");
+                    self.span(
+                        start,
+                        Style::Math {
+                            tex: formula.tex.clone(),
+                            raw: formula.raw.clone(),
+                            display: formula.display,
+                            png: String::new(),
+                            width: 0,
+                            height: 0,
+                            drop: 0,
+                        },
+                    );
+                } else if let Some(formula) = formula {
                     if let Some(visual) = crate::math::render_pixels(&formula.tex, formula.display)
                     {
                         self.text("\u{fffc}");

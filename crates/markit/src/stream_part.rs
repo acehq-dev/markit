@@ -11,6 +11,7 @@ pub(crate) struct Mode {
     pub html: bool,
     pub native: bool,
     pub flavor: Flavor,
+    pub source_math: bool,
 }
 
 /// Rendered items. Document offsets are relative to the part's own start.

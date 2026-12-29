@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- Rust: `StreamRenderer::with_source_math(true)` hands every formula over as TeX in `Style::Math`, with no picture, for a host that draws formulas itself. Off by default.
+
 ## 0.5.1
 
 - Web: grammar highlighting holds a fraction of the memory. Colouring a TypeScript file kept about 90 MB of Wasm memory and now keeps 7; TypeScript, TSX, Python and Rust together went from 193 to 9 MB. The first file of a language takes about a fifth of the processor time. Colours are the same, except as the next item says. The matcher behind it, `crates/fancy-regex`, is partly derived from the published fancy-regex 0.16.2 (MIT) and takes its Unicode tables from the regex-syntax crate.
