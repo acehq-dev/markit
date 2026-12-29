@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.2
 
 - Rust: `StreamRenderer::with_source_math(true)` hands every formula over as TeX in `Style::Math`, with no picture, for a host that draws formulas itself. Off by default.
 
