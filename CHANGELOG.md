@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- GitHub and agent flavours: a native document marks `<details open>` with an extra `html` span named `details-open` on the same range as its `details` span, so a host can show it open. HTML output already kept the attribute.
+
 ## 0.5.2
 
 - Rust: `StreamRenderer::with_source_math(true)` hands every formula over as TeX in `Style::Math`, with no picture, for a host that draws formulas itself. Off by default.

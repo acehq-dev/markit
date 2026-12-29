@@ -162,6 +162,9 @@ impl NativeHtml {
                 }
             }
             "picture" => self.dark = None,
+            "details" if element.attr("open").is_some() => styles.push(Style::Html {
+                tag: "details-open".into(),
+            }),
             heading if heading.len() == 2 && heading.starts_with('h') => {
                 let level = heading.as_bytes()[1] - b'0';
                 styles.push(Style::Heading { level });
