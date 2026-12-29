@@ -220,7 +220,7 @@ impl OpenItems {
             Shape::List(_) => (Cow::Borrowed(rest), 0),
             Shape::Table(head) => (Cow::Owned(head.lines.clone() + rest), head.lines.len()),
         };
-        let prepared = crate::math::prepare(&text);
+        let prepared = crate::math::prepare(&text).with_source_math(mode.source_math);
         let parser = crate::parser_for(&prepared.source, references, mode.flavor);
         if parser.reference_definitions().iter().next().is_some() {
             return None;
@@ -427,7 +427,7 @@ impl Head {
         if lines.contains(['$', '\\']) {
             return None;
         }
-        let prepared = crate::math::prepare(lines);
+        let prepared = crate::math::prepare(lines).with_source_math(mode.source_math);
         let parser = crate::parser_for(lines, references, mode.flavor);
         let parsed = read(lines, &prepared, parser.into_offset_iter())?;
         if !matches!(parsed.open, Event::Start(Tag::Table(_))) || !parsed.items.is_empty() {

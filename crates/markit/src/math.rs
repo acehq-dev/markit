@@ -235,9 +235,16 @@ pub(crate) struct Prepared<'a> {
     pub unclosed: Option<usize>,
     /// The first opener whose reading text appended later could change.
     pub undecided: Option<usize>,
+    /// Documents carry formulas as TeX for the host to draw.
+    pub source_math: bool,
 }
 
 impl Prepared<'_> {
+    pub(crate) fn with_source_math(mut self, on: bool) -> Self {
+        self.source_math = on;
+        self
+    }
+
     /// Inline code naming formula `number`, kept apart from backticks on
     /// either side of it.
     fn push_placeholder(&self, number: usize, output: &mut String) {
@@ -290,6 +297,7 @@ pub(crate) fn prepare(source: &str) -> Prepared<'_> {
         mappings: Vec::new(),
         unclosed: None,
         undecided: None,
+        source_math: false,
     };
     if !source.contains('$') && !source.contains("\\(") && !source.contains("\\[") {
         return prepared;

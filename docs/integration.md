@@ -16,6 +16,8 @@ An unfinished single huge paragraph, list, fence, or formula remains an open roo
 
 Native streams return native documents; the Wasm stream returns HTML only. Public Rust `StreamRenderer::new()` returns both for integrations that need them. `new_native()` and `new_html()` avoid unnecessary output work.
 
+A host that draws formulas itself uses `StreamRenderer::new_native().with_source_math(true)` in Rust. Every formula then arrives in `Style::Math` with its `tex` and `raw` source, an empty `png` and no size, including formulas Markit can't draw and on Wasm, where native documents otherwise keep math as text. HTML output does not change.
+
 ## Host actions
 
 Web `onReference`, UIKit `onReference`, and Android `onReference` receive a reference kind and target. Use the host's existing file, thread, and PR resolution code. Rendering never opens a local file itself. Web links retain normal safe navigation unless intercepted. Native links can be intercepted with `onLink`.

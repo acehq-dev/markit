@@ -58,6 +58,7 @@ pub struct StreamRenderer {
     definitions_end: usize,
     html_only: bool,
     native_only: bool,
+    source_math: bool,
     web: bool,
     /// The last block is an open fence whose document was sent as an MKNP v2
     /// extension and not rebuilt. It is rebuilt before any other update.
@@ -146,11 +147,23 @@ impl StreamRenderer {
     pub fn flavor(&self) -> crate::Flavor {
         self.flavor
     }
+    /// Hand formulas over as TeX in [`Style::Math`](crate::Style::Math), with no
+    /// picture, for a host that draws them itself. Every formula comes over,
+    /// also one this crate can't draw. HTML output is not affected. Off by
+    /// default. Resets the stream when it changes.
+    pub fn with_source_math(mut self, on: bool) -> Self {
+        if on != self.source_math {
+            self.source_math = on;
+            self.reset();
+        }
+        self
+    }
     pub fn reset(&mut self) {
         *self = Self {
             html_only: self.html_only,
             web: self.web,
             native_only: self.native_only,
+            source_math: self.source_math,
             flavor: self.flavor,
             ..Self::default()
         };
@@ -222,6 +235,7 @@ impl StreamRenderer {
             html: !self.native_only,
             native: !self.html_only,
             flavor: self.flavor,
+            source_math: self.source_math,
         }
     }
 
@@ -419,7 +433,7 @@ impl StreamRenderer {
             "" => (&self.source[self.settled..], 0),
             noted => (noted, noted.len() - (self.source.len() - self.settled)),
         };
-        let mut prepared = crate::math::prepare(open_text);
+        let mut prepared = crate::math::prepare(open_text).with_source_math(self.source_math);
         // The parser owns block discovery and definition discovery together.
         // Its fallback only needs older definitions: new ones resolve in-parser.
         let mut previous_references = self.references.clone();
@@ -433,7 +447,7 @@ impl StreamRenderer {
             if self.settled > 0 || !previous_references.is_empty() {
                 drop(parser);
                 previous_references.clear();
-                prepared = crate::math::prepare(&self.source);
+                prepared = crate::math::prepare(&self.source).with_source_math(self.source_math);
                 parser = crate::parser_for(&prepared.source, &previous_references, self.flavor);
             }
             self.settled = 0;
