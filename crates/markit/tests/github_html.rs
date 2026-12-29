@@ -296,6 +296,26 @@ fn native_documents_carry_html_images_with_their_dark_variant_and_videos() {
 }
 
 #[test]
+fn native_documents_tell_open_details_from_closed_ones() {
+    let document = parse_with(
+        "<details open>\n<summary>First</summary>\n\nshown\n\n</details>\n\n<details>\n<summary>Second</summary>\n\nhidden\n\n</details>\n",
+        Flavor::Github,
+    );
+    let named = |name: &str| -> Vec<_> {
+        let is_named = |style: &Style| matches!(style, Style::Html { tag } if tag == name);
+        document
+            .spans
+            .iter()
+            .filter(|span| is_named(&span.style))
+            .map(|span| (span.start, span.end))
+            .collect()
+    };
+    let details = named("details");
+    assert_eq!(details.len(), 2);
+    assert_eq!(named("details-open"), details[..1]);
+}
+
+#[test]
 fn raw_link_and_code_text_is_never_linked_again() {
     let html = github("<a href=\"https://ok.dev\">ping @octocat about #12 https://x.dev</a> and <code>@octocat #12</code>\n");
     let link = &html[html.find("<a href").unwrap()..html.find("</a>").unwrap()];

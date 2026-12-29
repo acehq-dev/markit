@@ -131,6 +131,8 @@ pub enum Style {
     /// GitHub flavour: an allowlisted HTML element without its own kind
     /// (`kbd`, `sub`, `sup`, `mark`, `ins`, `u`, `small`, `abbr`, `details`,
     /// `summary`, `ruby`, `rt`, `rp`, `q`, `time`, `bdo`, `center`, ...).
+    /// `<details open>` adds a `details-open` span on the range of its
+    /// `details` span.
     Html {
         tag: String,
     },
