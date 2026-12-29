@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.3
 
 - GitHub and agent flavours: a native document marks `<details open>` with an extra `html` span named `details-open` on the same range as its `details` span, so a host can show it open. HTML output already kept the attribute.
 
